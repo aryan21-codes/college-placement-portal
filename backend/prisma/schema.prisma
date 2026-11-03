@@ -1,0 +1,73 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SHORTLISTED
+  SELECTED
+  REJECTED
+  WITHDRAWN
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      Role     @default(STUDENT)
+  student   Student?
+  createdAt DateTime @default(now())
+}
+
+model Student {
+  id           String        @id @default(uuid())
+  userId       String        @unique
+  usn          String        @unique
+  name         String
+  branch       String
+  batch        Int
+  cgpa         Float
+  user         User          @relation(fields: [userId], references: [id])
+  applications Application[]
+}
+
+model Company {
+  id      String          @id @default(uuid())
+  name    String
+  website String?
+  location String?
+  drives  PlacementDrive[]
+}
+
+model PlacementDrive {
+  id        String        @id @default(uuid())
+  companyId String
+  title     String
+  packageLPA Float
+  minCGPA   Float
+  deadline  DateTime
+  company   Company       @relation(fields: [companyId], references: [id])
+  applications Application[]
+}
+
+model Application {
+  id        String            @id @default(uuid())
+  studentId String
+  driveId   String
+  status    ApplicationStatus @default(APPLIED)
+  appliedAt DateTime          @default(now())
+  student   Student           @relation(fields: [studentId], references: [id])
+  drive     PlacementDrive    @relation(fields: [driveId], references: [id])
+
+  @@unique([studentId, driveId])
+}
