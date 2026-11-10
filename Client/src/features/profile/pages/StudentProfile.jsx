@@ -1,5 +1,5 @@
-
 import { useState } from 'react'
+import EducationDetails from './components/education/EducationDetails'
 
 const profileSections = [
   'Basic Details',
@@ -471,6 +471,8 @@ function StudentProfile() {
                   )}
                 </section>
               </>
+            ) : activeSection === 'Education Details' ? (
+              <EducationDetails />
             ) : (
               <div className="mt-6 rounded-lg border border-slate-200 p-6">
                 <h3 className="font-semibold text-slate-800">
