@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
@@ -39,6 +40,8 @@ model Student {
   cgpa         Float
   user         User          @relation(fields: [userId], references: [id])
   applications Application[]
+  educations   Education[]
+  documents    Document[]
 }
 
 model Company {
@@ -70,4 +73,101 @@ model Application {
   drive     PlacementDrive    @relation(fields: [driveId], references: [id])
 
   @@unique([studentId, driveId])
+}
+
+enum EducationType {
+  CURRENT
+  CLASS_12
+  CLASS_10
+  DIPLOMA
+  POST_GRADUATION
+  OTHER
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum LockStatus {
+  LOCKED
+  UNLOCKED
+}
+
+enum DocumentType {
+  CLASS_10_MARKSHEET
+  CLASS_12_MARKSHEET
+  CURRENT_DEGREE_MARKSHEET
+  SEMESTER_MARKSHEET
+  CERTIFICATE
+  OTHER
+}
+
+model Education {
+  id                  String             @id @default(uuid())
+  studentId           String
+  student             Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  institutionName     String
+  boardOrUniversity   String?
+  degreeOrProgram     String
+  department          String?
+  branch              String?
+  educationType       EducationType
+  studyMode           String?            @default("Full Time")
+  startYear           Int?
+  endYear             Int?
+  marksObtained       Float?
+  maxMarks            Float?
+  percentage          Float?
+  cgpa                Float?
+  verificationStatus  VerificationStatus @default(PENDING)
+  lockStatus          LockStatus         @default(UNLOCKED)
+
+  // Current course specific fields
+  institutionalRollNo String?
+  currentSemester     String?
+  passoutBatch        Int?
+
+  semesterResults     SemesterResult[]
+  documents           Document[]
+
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+}
+
+model SemesterResult {
+  id              String      @id @default(uuid())
+  educationId     String
+  education       Education   @relation(fields: [educationId], references: [id], onDelete: Cascade)
+  semester        Int
+  cgpa            Float
+  sgpa            Float
+  ongoingBacklogs Int         @default(0)
+  totalBacklogs   Int         @default(0)
+
+  documents       Document[]
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([educationId, semester])
+}
+
+model Document {
+  id               String          @id @default(uuid())
+  educationId      String?
+  education        Education?      @relation(fields: [educationId], references: [id], onDelete: Cascade)
+  semesterResultId String?
+  semesterResult   SemesterResult? @relation(fields: [semesterResultId], references: [id], onDelete: Cascade)
+  studentId        String?
+  student          Student?        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  documentType     DocumentType
+  fileName         String
+  fileUrl          String
+  fileSize         Int?
+  mimeType         String?
+  uploadedBy       String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 }
