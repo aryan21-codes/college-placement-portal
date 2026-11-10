@@ -22,3 +22,7 @@ npm-debug.log*
 
 # Editor files
 .vscode/
+
+# Local PostgreSQL backups
+*.dump
+
