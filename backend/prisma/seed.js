@@ -1,4 +1,3 @@
-
 const { PrismaClient } = require("@prisma/client");
 const bcrypt = require("bcrypt");
 
@@ -39,6 +38,34 @@ async function getOrCreateDrive(data) {
   return prisma.placementDrive.create({ data });
 }
 
+async function upsertFpcUser({ email, demoPassword, collegeId }) {
+  const existingUser = await prisma.user.findUnique({
+    where: { email }
+  });
+
+  const passwordHash =
+    existingUser?.passwordHash || (await bcrypt.hash(demoPassword, SALT_ROUNDS));
+
+  return prisma.user.upsert({
+    where: { email },
+    update: {
+      password: passwordHash,
+      passwordHash,
+      role: "FPC",
+      isActive: true,
+      collegeId
+    },
+    create: {
+      email,
+      password: passwordHash,
+      passwordHash,
+      role: "FPC",
+      isActive: true,
+      collegeId
+    }
+  });
+}
+
 async function upsertStudent(studentData) {
   const existingUser = await prisma.user.findUnique({
     where: { email: studentData.email }
@@ -48,7 +75,7 @@ async function upsertStudent(studentData) {
   // every time the seed script runs.
   const passwordHash =
     existingUser?.passwordHash ||
-    await bcrypt.hash(studentData.demoPassword, SALT_ROUNDS);
+    (await bcrypt.hash(studentData.demoPassword, SALT_ROUNDS));
 
   const user = await prisma.user.upsert({
     where: { email: studentData.email },
@@ -82,6 +109,10 @@ async function upsertStudent(studentData) {
       batch: 2028,
       cgpa: studentData.cgpa,
       collegeId: studentData.collegeId,
+      dateOfBirth: studentData.dateOfBirth,
+      gender: studentData.gender,
+      phoneNumber: studentData.phoneNumber,
+      personalEmail: studentData.personalEmail,
       admissionYear: 2024,
       currentSemester: 4
     },
@@ -95,10 +126,90 @@ async function upsertStudent(studentData) {
       batch: 2028,
       cgpa: studentData.cgpa,
       collegeId: studentData.collegeId,
+      dateOfBirth: studentData.dateOfBirth,
+      gender: studentData.gender,
+      phoneNumber: studentData.phoneNumber,
+      personalEmail: studentData.personalEmail,
       admissionYear: 2024,
       currentSemester: 4
     }
   });
+
+  const defaultFieldStatuses = [
+    {
+      fieldName: "FULL_NAME",
+      isVerified: false,
+      isLocked: false,
+      verificationSource: "NONE",
+      allowChangeRequest: true
+    },
+    {
+      fieldName: "DATE_OF_BIRTH",
+      isVerified: false,
+      isLocked: false,
+      verificationSource: "NONE",
+      allowChangeRequest: true
+    },
+    {
+      fieldName: "GENDER",
+      isVerified: false,
+      isLocked: false,
+      verificationSource: "NONE",
+      allowChangeRequest: true
+    },
+    {
+      fieldName: "COLLEGE",
+      isVerified: true,
+      isLocked: true,
+      verificationSource: "COLLEGE_POLICY",
+      allowChangeRequest: false
+    },
+    {
+      fieldName: "PHONE_NUMBER",
+      isVerified: true,
+      isLocked: false,
+      verificationSource: "PHONE_OTP",
+      allowChangeRequest: false
+    },
+    {
+      fieldName: "PRIMARY_EMAIL",
+      isVerified: true,
+      isLocked: true,
+      verificationSource: "COLLEGE_POLICY",
+      allowChangeRequest: false
+    },
+    {
+      fieldName: "PERSONAL_EMAIL",
+      isVerified: true,
+      isLocked: false,
+      verificationSource: "EMAIL_OTP",
+      allowChangeRequest: false
+    },
+    {
+      fieldName: "PROFILE_PHOTO",
+      isVerified: false,
+      isLocked: false,
+      verificationSource: "NONE",
+      allowChangeRequest: false
+    }
+  ];
+
+  for (const status of defaultFieldStatuses) {
+    await prisma.profileFieldStatus.upsert({
+      where: {
+        studentId_fieldName: {
+          studentId: student.id,
+          fieldName: status.fieldName
+        }
+      },
+      update: {},
+      create: {
+        studentId: student.id,
+        ...status,
+        verifiedAt: status.isVerified ? new Date() : null
+      }
+    });
+  }
 
   return student;
 }
@@ -180,7 +291,6 @@ async function seedStudentEducation(student, sampleData) {
     currentSemester: 4
   });
 
-  // Sample semester results for demonstration.
   for (const result of sampleData.semesters) {
     await upsertSemesterResult(undergraduate.id, result);
   }
@@ -191,7 +301,6 @@ async function seedStudentEducation(student, sampleData) {
 async function main() {
   console.log("Starting database seeding...\n");
 
-  // 1. Create or update CMRIT college.
   const college = await prisma.college.upsert({
     where: { code: "CMRIT" },
 
@@ -211,7 +320,14 @@ async function main() {
 
   console.log("CMRIT college created/verified.");
 
-  // 2. Create or update existing demo companies.
+  await upsertFpcUser({
+    email: "fpc@cmrit.ac.in",
+    demoPassword: "demo_fpc_password",
+    collegeId: college.id
+  });
+
+  console.log("FPC coordinator account created/verified.");
+
   const google = await getOrCreateCompany({
     name: "Google",
     website: "https://google.com",
@@ -226,7 +342,6 @@ async function main() {
 
   console.log("Companies created/verified.");
 
-  // 3. Create or update placement drives.
   const googleDrive = await getOrCreateDrive({
     companyId: google.id,
     title: "Software Engineer",
@@ -245,14 +360,17 @@ async function main() {
 
   console.log("Placement drives created/verified.");
 
-  // 4. Create or update student accounts.
   const student1 = await upsertStudent({
     email: "rahul@example.com",
     demoPassword: "demo_password_1",
     usn: "1CM24CS001",
     name: "Rahul Sharma",
     cgpa: 8.5,
-    collegeId: college.id
+    collegeId: college.id,
+    dateOfBirth: new Date("2004-05-12T00:00:00.000Z"),
+    gender: "MALE",
+    phoneNumber: "+919876543210",
+    personalEmail: "rahul.personal@gmail.com"
   });
 
   const student2 = await upsertStudent({
@@ -261,12 +379,15 @@ async function main() {
     usn: "1CM24CS002",
     name: "Priya Sharma",
     cgpa: 8.2,
-    collegeId: college.id
+    collegeId: college.id,
+    dateOfBirth: new Date("2004-09-20T00:00:00.000Z"),
+    gender: "FEMALE",
+    phoneNumber: "+919876543211",
+    personalEmail: "priya.personal@gmail.com"
   });
 
-  console.log("Student accounts created/updated.");
+  console.log("Student accounts and field statuses created/updated.");
 
-  // 5. Create or update education records.
   await seedStudentEducation(student1, {
     semesters: [
       { semesterNumber: 1, sgpa: 8.2, cgpa: 8.2 },
@@ -287,7 +408,6 @@ async function main() {
 
   console.log("Education and semester records created/updated.");
 
-  // 6. Create or update placement applications.
   await prisma.application.upsert({
     where: {
       studentId_driveId: {
@@ -295,11 +415,7 @@ async function main() {
         driveId: googleDrive.id
       }
     },
-
-    update: {
-      status: "SELECTED"
-    },
-
+    update: { status: "SELECTED" },
     create: {
       studentId: student1.id,
       driveId: googleDrive.id,
@@ -314,11 +430,7 @@ async function main() {
         driveId: microsoftDrive.id
       }
     },
-
-    update: {
-      status: "APPLIED"
-    },
-
+    update: { status: "APPLIED" },
     create: {
       studentId: student2.id,
       driveId: microsoftDrive.id,
@@ -332,14 +444,13 @@ async function main() {
   console.log("DATABASE SEEDING COMPLETED");
   console.log("==================================");
   console.log("College: CMRIT");
-  console.log("Department: ISE");
+  console.log("FPC User: fpc@cmrit.ac.in");
   console.log("Students: 2");
   console.log("Education records: 6");
   console.log("Semester results: 8");
   console.log("Companies: 2");
   console.log("Placement drives: 2");
   console.log("Applications: 2");
-  console.log("Passwords: bcrypt hashed");
   console.log("==================================");
 }
 

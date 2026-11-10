@@ -1,0 +1,21 @@
+const IDENTITY_FIELDS = Object.freeze(["FULL_NAME", "DATE_OF_BIRTH", "GENDER"]);
+
+const IDENTITY_VERIFICATION_STATUSES = Object.freeze([
+  "PENDING",
+  "VERIFIED",
+  "FAILED",
+  "EXPIRED",
+  "CANCELLED"
+]);
+
+const MOCK_DISPLAY_BADGE = "Demo identity verified — mock provider";
+const MOCK_SHORT_BADGE = "Demo identity verified";
+const MOCK_VERIFICATION_SOURCE = "MOCK_PROVIDER";
+
+module.exports = {
+  IDENTITY_FIELDS,
+  IDENTITY_VERIFICATION_STATUSES,
+  MOCK_DISPLAY_BADGE,
+  MOCK_SHORT_BADGE,
+  MOCK_VERIFICATION_SOURCE
+};
