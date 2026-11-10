@@ -1,103 +1,352 @@
+
 const { PrismaClient } = require("@prisma/client");
+const bcrypt = require("bcrypt");
 
 const prisma = new PrismaClient();
 
+const SALT_ROUNDS = 12;
+
+async function getOrCreateCompany(data) {
+  const existingCompany = await prisma.company.findFirst({
+    where: { name: data.name }
+  });
+
+  if (existingCompany) {
+    return prisma.company.update({
+      where: { id: existingCompany.id },
+      data
+    });
+  }
+
+  return prisma.company.create({ data });
+}
+
+async function getOrCreateDrive(data) {
+  const existingDrive = await prisma.placementDrive.findFirst({
+    where: {
+      companyId: data.companyId,
+      title: data.title
+    }
+  });
+
+  if (existingDrive) {
+    return prisma.placementDrive.update({
+      where: { id: existingDrive.id },
+      data
+    });
+  }
+
+  return prisma.placementDrive.create({ data });
+}
+
+async function upsertStudent(studentData) {
+  const existingUser = await prisma.user.findUnique({
+    where: { email: studentData.email }
+  });
+
+  // Preserve an existing bcrypt hash instead of resetting passwords
+  // every time the seed script runs.
+  const passwordHash =
+    existingUser?.passwordHash ||
+    await bcrypt.hash(studentData.demoPassword, SALT_ROUNDS);
+
+  const user = await prisma.user.upsert({
+    where: { email: studentData.email },
+
+    update: {
+      password: passwordHash,
+      passwordHash,
+      role: "STUDENT",
+      isActive: true,
+      collegeId: studentData.collegeId
+    },
+
+    create: {
+      email: studentData.email,
+      password: passwordHash,
+      passwordHash,
+      role: "STUDENT",
+      isActive: true,
+      collegeId: studentData.collegeId
+    }
+  });
+
+  const student = await prisma.student.upsert({
+    where: { usn: studentData.usn },
+
+    update: {
+      userId: user.id,
+      name: studentData.name,
+      branch: "ISE",
+      department: "ISE",
+      batch: 2028,
+      cgpa: studentData.cgpa,
+      collegeId: studentData.collegeId,
+      admissionYear: 2024,
+      currentSemester: 4
+    },
+
+    create: {
+      userId: user.id,
+      usn: studentData.usn,
+      name: studentData.name,
+      branch: "ISE",
+      department: "ISE",
+      batch: 2028,
+      cgpa: studentData.cgpa,
+      collegeId: studentData.collegeId,
+      admissionYear: 2024,
+      currentSemester: 4
+    }
+  });
+
+  return student;
+}
+
+async function upsertEducation(studentId, data) {
+  return prisma.education.upsert({
+    where: {
+      studentId_type: {
+        studentId,
+        type: data.type
+      }
+    },
+
+    update: data,
+
+    create: {
+      studentId,
+      ...data
+    }
+  });
+}
+
+async function upsertSemesterResult(educationId, data) {
+  return prisma.semesterResult.upsert({
+    where: {
+      educationId_semesterNumber: {
+        educationId,
+        semesterNumber: data.semesterNumber
+      }
+    },
+
+    update: data,
+
+    create: {
+      educationId,
+      ...data
+    }
+  });
+}
+
+async function seedStudentEducation(student, sampleData) {
+  const class10 = await upsertEducation(student.id, {
+    type: "CLASS_10",
+    status: "COMPLETED",
+    institutionName: "DAV Public School",
+    boardOrUniversity: "CBSE",
+    startYear: 2019,
+    endYear: 2021,
+    percentage: 88.6,
+    marksObtained: 443,
+    maximumMarks: 500
+  });
+
+  const class12 = await upsertEducation(student.id, {
+    type: "CLASS_12",
+    status: "COMPLETED",
+    institutionName: "Shanti Niketan Academy",
+    boardOrUniversity: "CBSE",
+    startYear: 2021,
+    endYear: 2023,
+    percentage: 78,
+    marksObtained: 390,
+    maximumMarks: 500
+  });
+
+  const undergraduate = await upsertEducation(student.id, {
+    type: "UNDERGRADUATE",
+    status: "PURSUING",
+    institutionName: "CMR Institute of Technology",
+    boardOrUniversity: "Visvesvaraya Technological University",
+    degree: "B.Tech",
+    department: "Information Science and Engineering",
+    branch: "ISE",
+    educationMode: "REGULAR",
+    startYear: 2024,
+    endYear: 2028,
+    rollNumber: student.usn,
+    cgpa: student.cgpa,
+    currentSemester: 4
+  });
+
+  // Sample semester results for demonstration.
+  for (const result of sampleData.semesters) {
+    await upsertSemesterResult(undergraduate.id, result);
+  }
+
+  return { class10, class12, undergraduate };
+}
+
 async function main() {
-  // Create sample companies
-  const company1 = await prisma.company.create({
-    data: {
-      name: "Google",
-      website: "https://google.com",
-      location: "Bangalore"
+  console.log("Starting database seeding...\n");
+
+  // 1. Create or update CMRIT college.
+  const college = await prisma.college.upsert({
+    where: { code: "CMRIT" },
+
+    update: {
+      name: "CMR Institute of Technology",
+      city: "Bengaluru",
+      state: "Karnataka"
+    },
+
+    create: {
+      name: "CMR Institute of Technology",
+      code: "CMRIT",
+      city: "Bengaluru",
+      state: "Karnataka"
     }
   });
 
-  const company2 = await prisma.company.create({
-    data: {
-      name: "Microsoft",
-      website: "https://microsoft.com",
-      location: "Bangalore"
-    }
+  console.log("CMRIT college created/verified.");
+
+  // 2. Create or update existing demo companies.
+  const google = await getOrCreateCompany({
+    name: "Google",
+    website: "https://google.com",
+    location: "Bangalore"
   });
 
-  // Create placement drives
-  const drive1 = await prisma.placementDrive.create({
-    data: {
-      companyId: company1.id,
-      title: "Software Engineer",
-      packageLPA: 25,
-      minCGPA: 7.0,
-      deadline: new Date("2027-12-31")
-    }
+  const microsoft = await getOrCreateCompany({
+    name: "Microsoft",
+    website: "https://microsoft.com",
+    location: "Bangalore"
   });
 
-  const drive2 = await prisma.placementDrive.create({
-    data: {
-      companyId: company2.id,
-      title: "Software Development Engineer",
-      packageLPA: 18,
-      minCGPA: 6.5,
-      deadline: new Date("2027-12-31")
-    }
+  console.log("Companies created/verified.");
+
+  // 3. Create or update placement drives.
+  const googleDrive = await getOrCreateDrive({
+    companyId: google.id,
+    title: "Software Engineer",
+    packageLPA: 25,
+    minCGPA: 7.0,
+    deadline: new Date("2027-12-31")
   });
 
-  // Create students with user accounts
-  const student1 = await prisma.student.create({
-    data: {
-      usn: "1CM24CS001",
-      name: "Rahul Sharma",
-      branch: "CSE",
-      batch: 2028,
-      cgpa: 8.5,
-      user: {
-        create: {
-          email: "rahul@example.com",
-          password: "demo_password_1"
-        }
+  const microsoftDrive = await getOrCreateDrive({
+    companyId: microsoft.id,
+    title: "Software Development Engineer",
+    packageLPA: 18,
+    minCGPA: 6.5,
+    deadline: new Date("2027-12-31")
+  });
+
+  console.log("Placement drives created/verified.");
+
+  // 4. Create or update student accounts.
+  const student1 = await upsertStudent({
+    email: "rahul@example.com",
+    demoPassword: "demo_password_1",
+    usn: "1CM24CS001",
+    name: "Rahul Sharma",
+    cgpa: 8.5,
+    collegeId: college.id
+  });
+
+  const student2 = await upsertStudent({
+    email: "priya@example.com",
+    demoPassword: "demo_password_2",
+    usn: "1CM24CS002",
+    name: "Priya Sharma",
+    cgpa: 8.2,
+    collegeId: college.id
+  });
+
+  console.log("Student accounts created/updated.");
+
+  // 5. Create or update education records.
+  await seedStudentEducation(student1, {
+    semesters: [
+      { semesterNumber: 1, sgpa: 8.2, cgpa: 8.2 },
+      { semesterNumber: 2, sgpa: 8.4, cgpa: 8.3 },
+      { semesterNumber: 3, sgpa: 8.6, cgpa: 8.4 },
+      { semesterNumber: 4, sgpa: 8.8, cgpa: 8.5 }
+    ]
+  });
+
+  await seedStudentEducation(student2, {
+    semesters: [
+      { semesterNumber: 1, sgpa: 8.0, cgpa: 8.0 },
+      { semesterNumber: 2, sgpa: 8.1, cgpa: 8.05 },
+      { semesterNumber: 3, sgpa: 8.3, cgpa: 8.13 },
+      { semesterNumber: 4, sgpa: 8.4, cgpa: 8.2 }
+    ]
+  });
+
+  console.log("Education and semester records created/updated.");
+
+  // 6. Create or update placement applications.
+  await prisma.application.upsert({
+    where: {
+      studentId_driveId: {
+        studentId: student1.id,
+        driveId: googleDrive.id
       }
-    }
-  });
+    },
 
-  const student2 = await prisma.student.create({
-    data: {
-      usn: "1CM24CS002",
-      name: "Priya Sharma",
-      branch: "CSE",
-      batch: 2028,
-      cgpa: 8.2,
-      user: {
-        create: {
-          email: "priya@example.com",
-          password: "demo_password_2"
-        }
-      }
-    }
-  });
+    update: {
+      status: "SELECTED"
+    },
 
-  // Create applications
-  await prisma.application.create({
-    data: {
+    create: {
       studentId: student1.id,
-      driveId: drive1.id,
+      driveId: googleDrive.id,
       status: "SELECTED"
     }
   });
 
-  await prisma.application.create({
-    data: {
+  await prisma.application.upsert({
+    where: {
+      studentId_driveId: {
+        studentId: student2.id,
+        driveId: microsoftDrive.id
+      }
+    },
+
+    update: {
+      status: "APPLIED"
+    },
+
+    create: {
       studentId: student2.id,
-      driveId: drive2.id,
+      driveId: microsoftDrive.id,
       status: "APPLIED"
     }
   });
 
-  console.log("Sample data created successfully!");
+  console.log("Applications created/verified.");
+
+  console.log("\n==================================");
+  console.log("DATABASE SEEDING COMPLETED");
+  console.log("==================================");
+  console.log("College: CMRIT");
+  console.log("Department: ISE");
+  console.log("Students: 2");
+  console.log("Education records: 6");
+  console.log("Semester results: 8");
+  console.log("Companies: 2");
+  console.log("Placement drives: 2");
+  console.log("Applications: 2");
+  console.log("Passwords: bcrypt hashed");
+  console.log("==================================");
 }
 
 main()
   .catch((error) => {
-    console.error(error);
-    process.exit(1);
+    console.error("Database seeding failed:", error);
+    process.exitCode = 1;
   })
   .finally(async () => {
     await prisma.$disconnect();
