@@ -25,4 +25,29 @@ npm-debug.log*
 
 # Local PostgreSQL backups
 *.dump
+*.dump.*
+*.pgdump
+*.bak
+*.backup
+*_backup*
+/*.sql
+backend/*.sql
+backend/prisma/*.sql
 
+# Local keys, certificates, archives, test coverage & temp artifacts
+*.pem
+*.key
+*.p12
+*.pfx
+*.zip
+*.tar
+*.gz
+*.sql.gz
+coverage/
+.nyc_output/
+tmp/
+.tmp/
+
+# Uploaded files
+backend/uploads/
+uploads/
