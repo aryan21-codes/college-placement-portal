@@ -1,6 +1,7 @@
 
 import { useState } from 'react'
 import EducationDetails from './components/education/EducationDetails'
+import InternshipWorkExperience from './components/internship/InternshipWorkExperience'
 
 const profileSections = [
   'Basic Details',
@@ -88,7 +89,9 @@ function StudentProfile() {
       return
     }
 
-    const selectedDate = new Date(`${updatedDetails.dateOfBirth}T00:00:00`)
+    const selectedDate = new Date(
+      `${updatedDetails.dateOfBirth}T00:00:00`,
+    )
 
     if (
       Number.isNaN(selectedDate.getTime()) ||
@@ -428,30 +431,22 @@ function StudentProfile() {
                     <div className="space-y-5 text-sm">
                       <div>
                         <p className="text-slate-500">Full Name</p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.fullName}
-                        </p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.fullName}</p>
                       </div>
 
                       <div>
                         <p className="text-slate-500">Date of Birth</p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.dateOfBirth}
-                        </p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.dateOfBirth}</p>
                       </div>
 
                       <div>
                         <p className="text-slate-500">Gender</p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.gender}
-                        </p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.gender}</p>
                       </div>
 
                       <div>
                         <p className="text-slate-500">Current / Latest College</p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.college}
-                        </p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.college}</p>
                       </div>
 
                       <button
@@ -479,8 +474,7 @@ function StudentProfile() {
 
                   <div className="space-y-3 py-5 text-sm text-slate-500">
                     <p>
-                      Your profile details can be updated using the edit
-                      options above.
+                      Your profile details can be updated using the edit options above.
                     </p>
                     <p>You have not sent any change requests.</p>
                   </div>
@@ -600,6 +594,8 @@ function StudentProfile() {
               </>
             ) : activeSection === 'Education Details' ? (
               <EducationDetails />
+            ) : activeSection === 'Internship & Work Ex' ? (
+              <InternshipWorkExperience />
             ) : (
               <div className="mt-6 rounded-lg border border-slate-200 p-6">
                 <h3 className="font-semibold text-slate-800">
