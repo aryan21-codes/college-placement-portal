@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import EducationDetails from './components/education/EducationDetails'
 import InternshipWorkExperience from './components/internship/InternshipWorkExperience'
+import SkillsSubjectsLanguages from './components/skills/SkillsSubjectsLanguages'
 
 const profileSections = [
   'Basic Details',
@@ -204,8 +205,12 @@ function StudentProfile() {
     setRequestError('')
 
     if (pendingRequest) {
+      const fieldLabel = requestFields.find(
+        (item) => item.field === field,
+      )?.label
+
       setRequestError(
-        `You already have a pending request for ${requestFields.find((item) => item.field === field)?.label}.`,
+        `You already have a pending request for ${fieldLabel}.`,
       )
       return
     }
@@ -273,6 +278,7 @@ function StudentProfile() {
     closeChangeRequest()
   }
 
+  // Profile navigation
   const handleSectionChange = (section) => {
     setActiveSection(section)
     setMobileMenuOpen(false)
@@ -299,13 +305,8 @@ function StudentProfile() {
         </div>
 
         <div className="flex items-center gap-3 text-lg text-slate-600 sm:gap-6">
-          <button type="button" aria-label="Settings">
-            ⚙
-          </button>
-
-          <button type="button" aria-label="Download">
-            ↓
-          </button>
+          <button type="button" aria-label="Settings">⚙</button>
+          <button type="button" aria-label="Download">↓</button>
 
           <button
             type="button"
@@ -349,10 +350,7 @@ function StudentProfile() {
             ))}
           </nav>
 
-          <button
-            type="button"
-            className="py-4 text-xs text-slate-500"
-          >
+          <button type="button" className="py-4 text-xs text-slate-500">
             ⓘ Help
           </button>
         </aside>
@@ -441,7 +439,6 @@ function StudentProfile() {
                   </div>
                 </div>
 
-                {/* Basic Details Form */}
                 <section className="py-5">
                   {basicDetailsSuccess && (
                     <p className="mb-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
@@ -455,10 +452,7 @@ function StudentProfile() {
                       className="max-w-xl space-y-5"
                     >
                       <div>
-                        <label
-                          htmlFor="fullName"
-                          className="mb-2 block text-sm font-medium"
-                        >
+                        <label htmlFor="fullName" className="mb-2 block text-sm font-medium">
                           Full Name *
                         </label>
                         <input
@@ -474,10 +468,7 @@ function StudentProfile() {
                       </div>
 
                       <div>
-                        <label
-                          htmlFor="dateOfBirth"
-                          className="mb-2 block text-sm font-medium"
-                        >
+                        <label htmlFor="dateOfBirth" className="mb-2 block text-sm font-medium">
                           Date of Birth *
                         </label>
                         <input
@@ -493,10 +484,7 @@ function StudentProfile() {
                       </div>
 
                       <div>
-                        <label
-                          htmlFor="gender"
-                          className="mb-2 block text-sm font-medium"
-                        >
+                        <label htmlFor="gender" className="mb-2 block text-sm font-medium">
                           Gender *
                         </label>
                         <select
@@ -511,17 +499,12 @@ function StudentProfile() {
                           <option value="Male">Male</option>
                           <option value="Female">Female</option>
                           <option value="Other">Other</option>
-                          <option value="Prefer not to say">
-                            Prefer not to say
-                          </option>
+                          <option value="Prefer not to say">Prefer not to say</option>
                         </select>
                       </div>
 
                       <div>
-                        <label
-                          htmlFor="college"
-                          className="mb-2 block text-sm font-medium"
-                        >
+                        <label htmlFor="college" className="mb-2 block text-sm font-medium">
                           Current / Latest College *
                         </label>
                         <input
@@ -563,32 +546,22 @@ function StudentProfile() {
                     <div className="space-y-5 text-sm">
                       <div>
                         <p className="text-slate-500">Full Name</p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.fullName}
-                        </p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.fullName}</p>
                       </div>
 
                       <div>
                         <p className="text-slate-500">Date of Birth</p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.dateOfBirth}
-                        </p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.dateOfBirth}</p>
                       </div>
 
                       <div>
                         <p className="text-slate-500">Gender</p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.gender}
-                        </p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.gender}</p>
                       </div>
 
                       <div>
-                        <p className="text-slate-500">
-                          Current / Latest College
-                        </p>
-                        <p className="mt-1 font-medium">
-                          {savedBasicDetails.college}
-                        </p>
+                        <p className="text-slate-500">Current / Latest College</p>
+                        <p className="mt-1 font-medium">{savedBasicDetails.college}</p>
                       </div>
 
                       <button
@@ -605,9 +578,7 @@ function StudentProfile() {
                 {/* CHANGE REQUESTS */}
                 <section className="mt-5">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                    <h2 className="text-lg font-semibold">
-                      Change requests
-                    </h2>
+                    <h2 className="text-lg font-semibold">Change requests</h2>
 
                     <div className="relative">
                       <button
@@ -619,7 +590,7 @@ function StudentProfile() {
                         className="rounded-md border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50"
                         aria-expanded={requestMenuOpen}
                       >
-                        + New request⌄
+                        + New request
                       </button>
 
                       {requestMenuOpen && (
@@ -640,9 +611,7 @@ function StudentProfile() {
                   </div>
 
                   {requestError && !selectedRequestField && (
-                    <p className="mt-3 text-sm text-red-600">
-                      {requestError}
-                    </p>
+                    <p className="mt-3 text-sm text-red-600">{requestError}</p>
                   )}
 
                   {changeRequests.length === 0 ? (
@@ -663,40 +632,32 @@ function StudentProfile() {
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <h3 className="font-semibold text-slate-800">
-                              {
-                                requestFields.find(
-                                  (item) => item.field === request.field,
-                                )?.label
-                              }
+                              {requestFields.find(
+                                (item) => item.field === request.field,
+                              )?.label}
                             </h3>
 
-                            <span
-                              className={`rounded-full px-3 py-1 text-xs font-medium ${
-                                request.status === 'Pending'
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : request.status === 'Approved'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : 'bg-red-50 text-red-700'
-                              }`}
-                            >
+                            <span className={`rounded-full px-3 py-1 text-xs font-medium ${
+                              request.status === 'Pending'
+                                ? 'bg-amber-50 text-amber-700'
+                                : request.status === 'Approved'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-red-50 text-red-700'
+                            }`}>
                               {request.status}
                             </span>
                           </div>
 
                           <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                             <div>
-                              <p className="text-slate-500">
-                                Current Value
-                              </p>
+                              <p className="text-slate-500">Current Value</p>
                               <p className="mt-1 font-medium text-slate-800">
                                 {request.currentValue || 'Not provided'}
                               </p>
                             </div>
 
                             <div>
-                              <p className="text-slate-500">
-                                Requested Value
-                              </p>
+                              <p className="text-slate-500">Requested Value</p>
                               <p className="mt-1 font-medium text-slate-800">
                                 {request.requestedValue}
                               </p>
@@ -705,9 +666,7 @@ function StudentProfile() {
 
                           <div className="mt-3 text-sm">
                             <p className="text-slate-500">Reason</p>
-                            <p className="mt-1 text-slate-700">
-                              {request.reason}
-                            </p>
+                            <p className="mt-1 text-slate-700">{request.reason}</p>
                           </div>
 
                           <p className="mt-3 text-xs text-slate-400">
@@ -722,9 +681,7 @@ function StudentProfile() {
                 {/* CONTACT DETAILS */}
                 <section className="mt-6">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                    <h2 className="text-lg font-semibold">
-                      Contact Details
-                    </h2>
+                    <h2 className="text-lg font-semibold">Contact Details</h2>
 
                     {!editingContact && (
                       <button
@@ -749,10 +706,7 @@ function StudentProfile() {
                       className="max-w-xl space-y-5 py-5"
                     >
                       <div>
-                        <label
-                          htmlFor="phone"
-                          className="mb-2 block text-sm font-medium"
-                        >
+                        <label htmlFor="phone" className="mb-2 block text-sm font-medium">
                           Phone Number
                         </label>
 
@@ -775,10 +729,7 @@ function StudentProfile() {
                       </div>
 
                       <div>
-                        <label
-                          htmlFor="personalEmail"
-                          className="mb-2 block text-sm font-medium"
-                        >
+                        <label htmlFor="personalEmail" className="mb-2 block text-sm font-medium">
                           Personal Email Address
                         </label>
 
@@ -794,9 +745,7 @@ function StudentProfile() {
                       </div>
 
                       {contactError && (
-                        <p className="text-sm text-red-600">
-                          {contactError}
-                        </p>
+                        <p className="text-sm text-red-600">{contactError}</p>
                       )}
 
                       <div className="flex flex-wrap gap-3">
@@ -828,21 +777,15 @@ function StudentProfile() {
                       </div>
 
                       <div>
-                        <p className="text-slate-500">
-                          Primary Email Address
-                        </p>
+                        <p className="text-slate-500">Primary Email Address</p>
                         <p className="mt-1 font-medium">
                           student@college.edu
-                          <span className="ml-2 text-emerald-600">
-                            ●
-                          </span>
+                          <span className="ml-2 text-emerald-600">●</span>
                         </p>
                       </div>
 
                       <div>
-                        <p className="text-slate-500">
-                          Personal Email Address
-                        </p>
+                        <p className="text-slate-500">Personal Email Address</p>
                         <p className="mt-1 font-medium">
                           {savedContact.personalEmail || 'Not provided'}
                         </p>
@@ -855,6 +798,8 @@ function StudentProfile() {
               <EducationDetails />
             ) : activeSection === 'Internship & Work Ex' ? (
               <InternshipWorkExperience />
+            ) : activeSection === 'Skills, Subjects & Languages' ? (
+              <SkillsSubjectsLanguages />
             ) : (
               <div className="mt-6 rounded-lg border border-slate-200 p-6">
                 <h3 className="font-semibold text-slate-800">
@@ -996,9 +941,7 @@ function StudentProfile() {
               </div>
 
               {requestError && (
-                <p className="text-sm text-red-600">
-                  {requestError}
-                </p>
+                <p className="text-sm text-red-600">{requestError}</p>
               )}
 
               <div className="flex justify-end gap-3 pt-2">
