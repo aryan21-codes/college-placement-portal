@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const initialEducation = [
   {
@@ -40,6 +40,22 @@ function PreviousEducation() {
   })
 
   const [errors, setErrors] = useState({})
+  const [previewDocument, setPreviewDocument] = useState(null)
+
+  // Close preview using Escape key
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setPreviewDocument(null)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
 
   const getPercentage = (item) => {
     if (item.marksObtained === '' || item.totalMarks === '') {
@@ -136,6 +152,7 @@ function PreviousEducation() {
         id: `${Date.now()}-${Math.random()}`,
         name: file.name,
         size: file.size,
+        type: file.type,
         url: URL.createObjectURL(file),
       })
     })
@@ -154,22 +171,24 @@ function PreviousEducation() {
   }
 
   const handleDeleteDocument = (educationId, documentId) => {
-    setDocuments((previous) => {
-      const document = previous[educationId].find(
-        (item) => item.id === documentId
-      )
+    const document = documents[educationId].find(
+      (item) => item.id === documentId
+    )
 
-      if (document) {
-        URL.revokeObjectURL(document.url)
-      }
+    if (document) {
+      URL.revokeObjectURL(document.url)
+    }
 
-      return {
-        ...previous,
-        [educationId]: previous[educationId].filter(
-          (item) => item.id !== documentId
-        ),
-      }
-    })
+    if (previewDocument?.id === documentId) {
+      setPreviewDocument(null)
+    }
+
+    setDocuments((previous) => ({
+      ...previous,
+      [educationId]: previous[educationId].filter(
+        (item) => item.id !== documentId
+      ),
+    }))
   }
 
   const formatSize = (bytes) =>
@@ -185,292 +204,344 @@ function PreviousEducation() {
   ]
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+    <>
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
 
-      {/* Section Heading */}
-      <div className="mb-6 border-b border-slate-200 pb-4">
-        <h3 className="text-lg font-semibold text-slate-800">
-          Previous Education
-        </h3>
-        <p className="mt-1 text-sm text-slate-500">
-          Your school and pre-university academic qualifications.
-        </p>
-      </div>
+        {/* Section Heading */}
+        <div className="mb-6 border-b border-slate-200 pb-4">
+          <h3 className="text-lg font-semibold text-slate-800">
+            Previous Education
+          </h3>
+          <p className="mt-1 text-sm text-slate-500">
+            Your school and pre-university academic qualifications.
+          </p>
+        </div>
 
-      {/* Class XII and Class X */}
-      <div className="space-y-8">
-        {education.map((item) => {
-          const isEditing = editingId === item.id
-          const percentage = getPercentage(item)
+        {/* Class XII and Class X */}
+        <div className="space-y-8">
+          {education.map((item) => {
+            const isEditing = editingId === item.id
+            const percentage = getPercentage(item)
 
-          return (
-            <div
-              key={item.id}
-              className="border-b border-slate-200 pb-7 last:border-b-0 last:pb-0"
-            >
-              {/* Qualification Header */}
-              <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center text-3xl">
-                    🎓
-                  </div>
-
-                  <div>
-                    <h4 className="text-lg font-semibold text-slate-800">
-                      {item.level}
-                    </h4>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {item.passingYear || 'Passing year not provided'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-5">
-                  <div>
-                    <p className="text-xs text-slate-500">MARKS</p>
-                    <p className="mt-1 text-xl font-semibold text-emerald-600">
-                      {item.marksObtained !== '' && item.totalMarks !== ''
-                        ? `${item.marksObtained}/${item.totalMarks}`
-                        : '—'}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-xs text-slate-500">PERCENTAGE</p>
-                    <p className="mt-1 text-xl font-semibold text-emerald-600">
-                      {percentage !== '' ? `${percentage}%` : '—'}
-                    </p>
-                  </div>
-
-                  {!isEditing && (
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(item)}
-                      className="rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50"
-                    >
-                      ✎ Edit Info
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Qualification Information */}
-              <form
-                onSubmit={(e) => handleSave(e, item.id)}
-                className="mt-5 border-t border-slate-200 pt-5"
+            return (
+              <div
+                key={item.id}
+                className="border-b border-slate-200 pb-7 last:border-b-0 last:pb-0"
               >
-                <div className="space-y-4">
-                  {fields.map((field) => (
-                    <div
-                      key={field.name}
-                      className="grid grid-cols-1 gap-1 sm:grid-cols-[190px_1fr] sm:gap-5"
-                    >
-                      <label className="text-sm text-slate-500">
-                        {field.label}
-                      </label>
-
-                      {isEditing ? (
-                        field.name === 'educationType' ? (
-                          <select
-                            value={item[field.name]}
-                            onChange={(e) =>
-                              handleChange(item.id, field.name, e.target.value)
-                            }
-                            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                          >
-                            <option value="Full Time">Full Time</option>
-                            <option value="Part Time">Part Time</option>
-                            <option value="Distance Education">
-                              Distance Education
-                            </option>
-                          </select>
-                        ) : (
-                          <input
-                            type={field.name === 'passingYear' ? 'number' : 'text'}
-                            min={field.name === 'passingYear' ? '1990' : undefined}
-                            max={field.name === 'passingYear' ? '2035' : undefined}
-                            value={item[field.name]}
-                            onChange={(e) =>
-                              handleChange(item.id, field.name, e.target.value)
-                            }
-                            placeholder={`Enter ${field.label.toLowerCase()}`}
-                            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                            required={field.name !== 'branch'}
-                          />
-                        )
-                      ) : (
-                        <p className="text-sm font-medium text-slate-800">
-                          {item[field.name] || '—'}
-                        </p>
-                      )}
+                {/* Qualification Header */}
+                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center text-3xl">
+                      🎓
                     </div>
-                  ))}
+
+                    <div>
+                      <h4 className="text-lg font-semibold text-slate-800">
+                        {item.level}
+                      </h4>
+                      <p className="mt-1 text-sm text-slate-500">
+                        {item.passingYear || 'Passing year not provided'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-5">
+                    <div>
+                      <p className="text-xs text-slate-500">MARKS</p>
+                      <p className="mt-1 text-xl font-semibold text-emerald-600">
+                        {item.marksObtained !== '' && item.totalMarks !== ''
+                          ? `${item.marksObtained}/${item.totalMarks}`
+                          : '—'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-slate-500">PERCENTAGE</p>
+                      <p className="mt-1 text-xl font-semibold text-emerald-600">
+                        {percentage !== '' ? `${percentage}%` : '—'}
+                      </p>
+                    </div>
+
+                    {!isEditing && (
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(item)}
+                        className="rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50"
+                      >
+                        ✎ Edit Info
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Marks Inputs */}
-                {isEditing && (
-                  <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div>
-                      <label className="mb-1 block text-sm text-slate-500">
-                        Marks Obtained
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max={item.totalMarks || undefined}
-                        value={item.marksObtained}
-                        onChange={(e) =>
-                          handleChange(item.id, 'marksObtained', e.target.value)
-                        }
-                        placeholder="Enter marks"
-                        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                      />
-                    </div>
+                {/* Qualification Information */}
+                <form
+                  onSubmit={(e) => handleSave(e, item.id)}
+                  className="mt-5 border-t border-slate-200 pt-5"
+                >
+                  <div className="space-y-4">
+                    {fields.map((field) => (
+                      <div
+                        key={field.name}
+                        className="grid grid-cols-1 gap-1 sm:grid-cols-[190px_1fr] sm:gap-5"
+                      >
+                        <label className="text-sm text-slate-500">
+                          {field.label}
+                        </label>
 
-                    <div>
-                      <label className="mb-1 block text-sm text-slate-500">
-                        Total Marks
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={item.totalMarks}
-                        onChange={(e) =>
-                          handleChange(item.id, 'totalMarks', e.target.value)
-                        }
-                        placeholder="Enter total marks"
-                        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                      />
-                    </div>
+                        {isEditing ? (
+                          field.name === 'educationType' ? (
+                            <select
+                              value={item[field.name]}
+                              onChange={(e) =>
+                                handleChange(item.id, field.name, e.target.value)
+                              }
+                              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                            >
+                              <option value="Full Time">Full Time</option>
+                              <option value="Part Time">Part Time</option>
+                              <option value="Distance Education">
+                                Distance Education
+                              </option>
+                            </select>
+                          ) : (
+                            <input
+                              type={field.name === 'passingYear' ? 'number' : 'text'}
+                              min={field.name === 'passingYear' ? '1990' : undefined}
+                              max={field.name === 'passingYear' ? '2035' : undefined}
+                              value={item[field.name]}
+                              onChange={(e) =>
+                                handleChange(item.id, field.name, e.target.value)
+                              }
+                              placeholder={`Enter ${field.label.toLowerCase()}`}
+                              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                              required={field.name !== 'branch'}
+                            />
+                          )
+                        ) : (
+                          <p className="text-sm font-medium text-slate-800">
+                            {item[field.name] || '—'}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
 
-                    <div>
-                      <label className="mb-1 block text-sm text-slate-500">
-                        Calculated Percentage
-                      </label>
-                      <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-emerald-600">
-                        {percentage !== '' ? `${percentage}%` : 'Enter valid marks'}
+                  {/* Marks Inputs */}
+                  {isEditing && (
+                    <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-sm text-slate-500">
+                          Marks Obtained
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max={item.totalMarks || undefined}
+                          value={item.marksObtained}
+                          onChange={(e) =>
+                            handleChange(item.id, 'marksObtained', e.target.value)
+                          }
+                          placeholder="Enter marks"
+                          className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-sm text-slate-500">
+                          Total Marks
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.totalMarks}
+                          onChange={(e) =>
+                            handleChange(item.id, 'totalMarks', e.target.value)
+                          }
+                          placeholder="Enter total marks"
+                          className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-sm text-slate-500">
+                          Calculated Percentage
+                        </label>
+                        <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-emerald-600">
+                          {percentage !== '' ? `${percentage}%` : 'Enter valid marks'}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Edit Actions */}
-                {isEditing && (
-                  <div className="mt-5 flex flex-wrap gap-3 border-t border-slate-200 pt-5">
-                    <button
-                      type="submit"
-                      disabled={
-                        (item.marksObtained !== '' || item.totalMarks !== '') &&
-                        percentage === ''
-                      }
-                      className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Save Changes
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCancel}
-                      className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
-              </form>
-
-              {/* Marksheet Documents */}
-              <div className="mt-6">
-                <h5 className="text-sm font-semibold text-slate-700">
-                  MARKSHEET
-                </h5>
-
-                <div className="mt-3 space-y-3">
-                  {documents[item.id].length === 0 ? (
-                    <p className="text-sm text-slate-500">
-                      No marksheet uploaded yet.
-                    </p>
-                  ) : (
-                    documents[item.id].map((doc) => (
-                      <div
-                        key={doc.id}
-                        className="flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+                  {/* Edit Actions */}
+                  {isEditing && (
+                    <div className="mt-5 flex flex-wrap gap-3 border-t border-slate-200 pt-5">
+                      <button
+                        type="submit"
+                        disabled={
+                          (item.marksObtained !== '' || item.totalMarks !== '') &&
+                          percentage === ''
+                        }
+                        className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span className="text-2xl">📄</span>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-slate-800">
-                              {doc.name}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                              {formatSize(doc.size)}
-                            </p>
+                        Save Changes
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleCancel}
+                        className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </form>
+
+                {/* Marksheet Documents */}
+                <div className="mt-6">
+                  <h5 className="text-sm font-semibold text-slate-700">
+                    MARKSHEET
+                  </h5>
+
+                  <div className="mt-3 space-y-3">
+                    {documents[item.id].length === 0 ? (
+                      <p className="text-sm text-slate-500">
+                        No marksheet uploaded yet.
+                      </p>
+                    ) : (
+                      documents[item.id].map((doc) => (
+                        <div
+                          key={doc.id}
+                          className="flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="text-2xl">📄</span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-slate-800">
+                                {doc.name}
+                              </p>
+                              <p className="mt-1 text-xs text-slate-500">
+                                {formatSize(doc.size)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-3 text-sm">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDocument(doc)}
+                              className="font-medium text-indigo-700 hover:underline"
+                            >
+                              Preview
+                            </button>
+
+                            <a
+                              href={doc.url}
+                              download={doc.name}
+                              className="font-medium text-indigo-700 hover:underline"
+                            >
+                              Download
+                            </a>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDeleteDocument(item.id, doc.id)
+                              }
+                              className="font-medium text-red-600 hover:underline"
+                            >
+                              Delete
+                            </button>
                           </div>
                         </div>
+                      ))
+                    )}
+                  </div>
 
-                        <div className="flex flex-wrap gap-3 text-sm">
-                          <a
-                            href={doc.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-medium text-indigo-700 hover:underline"
-                          >
-                            Preview
-                          </a>
+                  {/* Upload */}
+                  <div className="mt-4">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50">
+                      <span>+</span>
+                      Upload Marksheet
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png"
+                        multiple
+                        onChange={(e) => handleUpload(item.id, e)}
+                        className="hidden"
+                      />
+                    </label>
 
-                          <a
-                            href={doc.url}
-                            download={doc.name}
-                            className="font-medium text-indigo-700 hover:underline"
-                          >
-                            Download
-                          </a>
+                    <p className="mt-2 text-xs text-slate-500">
+                      PDF, JPG or PNG · Maximum 5 MB per file
+                    </p>
+                  </div>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleDeleteDocument(item.id, doc.id)
-                            }
-                            className="font-medium text-red-600 hover:underline"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                    ))
+                  {errors[item.id] && (
+                    <p className="mt-3 text-sm text-red-600">
+                      {errors[item.id]}
+                    </p>
                   )}
                 </div>
-
-                {/* Upload */}
-                <div className="mt-4">
-                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50">
-                    <span>+</span>
-                    Upload Marksheet
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      multiple
-                      onChange={(e) => handleUpload(item.id, e)}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <p className="mt-2 text-xs text-slate-500">
-                    PDF, JPG or PNG · Maximum 5 MB per file
-                  </p>
-                </div>
-
-                {errors[item.id] && (
-                  <p className="mt-3 text-sm text-red-600">
-                    {errors[item.id]}
-                  </p>
-                )}
               </div>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* Marksheet Preview Modal */}
+      {previewDocument && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setPreviewDocument(null)}
+        >
+          <div
+            className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-slate-800">
+                  Marksheet Preview
+                </h3>
+                <p className="truncate text-xs text-slate-500">
+                  {previewDocument.name}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPreviewDocument(null)}
+                aria-label="Close preview"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                ✕
+              </button>
             </div>
-          )
-        })}
-      </div>
-    </section>
+
+            {/* Preview Content */}
+            <div className="flex min-h-[300px] flex-1 items-center justify-center overflow-auto bg-slate-100 p-4">
+              {previewDocument.type.startsWith('image/') ? (
+                <img
+                  src={previewDocument.url}
+                  alt={previewDocument.name}
+                  className="max-h-[70vh] max-w-full rounded-lg object-contain"
+                />
+              ) : (
+                <iframe
+                  src={previewDocument.url}
+                  title={previewDocument.name}
+                  className="h-[70vh] w-full rounded-lg bg-white"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
