@@ -30,7 +30,7 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
       origin: allowedOrigins,
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: ["Content-Type", "Authorization", "ngrok-skip-browser-warning"],
     })
   );
 
