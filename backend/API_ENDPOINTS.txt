@@ -1,0 +1,424 @@
+﻿
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\auth\auth.routes.js ==========
+const express = require("express");
+const authenticate = require("../../middleware/auth.middleware");
+const validate = require("../../middleware/validate.middleware");
+const {
+  loginIpRateLimiter,
+  loginAccountRateLimiter,
+  changePasswordRateLimiter
+} = require("../../middleware/rate-limit.middleware");
+const authController = require("./auth.controller");
+const { loginSchema, changePasswordSchema } = require("./auth.validation");
+
+const router = express.Router();
+
+router.post(
+  "/login",
+  loginIpRateLimiter,
+  validate(loginSchema),
+  loginAccountRateLimiter,
+  authController.login
+);
+router.get("/me", authenticate, authController.getMe);
+router.post(
+  "/change-password",
+  authenticate,
+  changePasswordRateLimiter,
+  validate(changePasswordSchema),
+  authController.changePassword
+);
+
+module.exports = router;
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\documents\document.routes.js ==========
+const express = require("express");
+const router = express.Router();
+
+const {
+  createDocument,
+  getDocuments,
+  getDocumentById,
+  getDocumentsByEducation,
+  getDocumentsBySemesterResult,
+  updateDocument,
+  deleteDocument
+} = require("./document.controller");
+
+router.post("/", createDocument);
+router.get("/", getDocuments);
+router.get("/education/:educationId", getDocumentsByEducation);
+router.get("/semester/:semesterResultId", getDocumentsBySemesterResult);
+router.get("/:id", getDocumentById);
+router.put("/:id", updateDocument);
+router.delete("/:id", deleteDocument);
+
+module.exports = router;
+
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\education\education.routes.js ==========
+const express = require("express");
+const router = express.Router();
+
+const {
+  createEducation,
+  getEducations,
+  getEducationById,
+  getEducationsByStudent,
+  updateEducation,
+  deleteEducation,
+  getEducationGaps,
+  verifyEducation,
+  lockEducation
+} = require("./education.controller");
+
+router.post("/", createEducation);
+router.get("/", getEducations);
+router.get("/student/:studentId", getEducationsByStudent);
+router.get("/student/:studentId/gaps", getEducationGaps);
+router.get("/:id", getEducationById);
+router.put("/:id", updateEducation);
+router.delete("/:id", deleteEducation);
+router.patch("/:id/verify", verifyEducation);
+router.patch("/:id/lock", lockEducation);
+
+module.exports = router;
+
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\health\health.routes.js ==========
+const express = require("express");
+const { getHealth, getDatabaseHealth } = require("./health.controller");
+
+const router = express.Router();
+
+router.get("/health", getHealth);
+router.get("/db-test", getDatabaseHealth);
+
+module.exports = router;
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\identity-verification\identity-verification.routes.js ==========
+const express = require("express");
+const env = require("../../config/env");
+const authenticate = require("../../middleware/auth.middleware");
+const { requireRoles } = require("../../middleware/role.middleware");
+const validate = require("../../middleware/validate.middleware");
+const { createIdentityVerificationController } = require("./identity-verification.controller");
+const defaultService = require("./identity-verification.service");
+const {
+  completeVerificationSchema,
+  cancelVerificationSchema
+} = require("./identity-verification.validation");
+
+/**
+ * Builds the identity-verification Express router.
+ * Mock verification completion is permitted only in development and test environments.
+ */
+function createIdentityVerificationRouter({
+  service = defaultService,
+  nodeEnv,
+  isProduction,
+  isMockProvider = env.identityVerificationProvider === "MOCK_PROVIDER"
+} = {}) {
+  const effectiveNodeEnv =
+    nodeEnv !== undefined
+      ? nodeEnv
+      : isProduction === true
+        ? "production"
+        : process.env.NODE_ENV !== undefined
+          ? process.env.NODE_ENV
+          : env.nodeEnv;
+  const effectiveIsProduction =
+    isProduction ?? env.normalizeNodeEnv(effectiveNodeEnv) === "production";
+  const allowMockCompletionRoute =
+    !effectiveIsProduction && env.isMockEnvironmentAllowed(effectiveNodeEnv);
+
+  const router = express.Router();
+  const controller = createIdentityVerificationController(service);
+
+  router.use(authenticate);
+
+  router.get(
+    "/status",
+    requireRoles("STUDENT"),
+    controller.getVerificationStatus
+  );
+
+  router.post(
+    "/start",
+    requireRoles("STUDENT"),
+    controller.startVerification
+  );
+
+  // Never expose mock-completion endpoint outside development/test environments
+  if (!isMockProvider || allowMockCompletionRoute) {
+    router.post(
+      "/:sessionId/complete",
+      requireRoles("STUDENT"),
+      validate(completeVerificationSchema),
+      controller.completeVerification
+    );
+  }
+
+  router.post(
+    "/:sessionId/cancel",
+    requireRoles("STUDENT", "ADMIN"),
+    validate(cancelVerificationSchema),
+    controller.cancelVerification
+  );
+
+  return router;
+}
+
+module.exports = createIdentityVerificationRouter();
+module.exports.createIdentityVerificationRouter = createIdentityVerificationRouter;
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\profile-requests\request.routes.js ==========
+const express = require("express");
+const authenticate = require("../../middleware/auth.middleware");
+const { requireRoles } = require("../../middleware/role.middleware");
+const validate = require("../../middleware/validate.middleware");
+const { uploadSupportingDocument } = require("../../middleware/upload.middleware");
+const requestController = require("./request.controller");
+const {
+  requestIdParamSchema,
+  createChangeRequestSchema,
+  listChangeRequestsQuerySchema,
+  reviewChangeRequestSchema
+} = require("./request.validation");
+
+const router = express.Router();
+
+router.use(authenticate);
+
+// Student routes (must come before /:id)
+router.post(
+  "/",
+  requireRoles("STUDENT"),
+  uploadSupportingDocument,
+  validate(createChangeRequestSchema),
+  requestController.createChangeRequest
+);
+
+router.get(
+  "/me",
+  requireRoles("STUDENT"),
+  validate(listChangeRequestsQuerySchema),
+  requestController.listOwnChangeRequests
+);
+
+// FPC / Admin routes
+router.get(
+  "/",
+  requireRoles("FPC", "ADMIN"),
+  validate(listChangeRequestsQuerySchema),
+  requestController.listChangeRequests
+);
+
+router.get(
+  "/:id",
+  requireRoles("STUDENT", "FPC", "ADMIN"),
+  validate(requestIdParamSchema),
+  requestController.getChangeRequestById
+);
+
+router.patch(
+  "/:id/review",
+  requireRoles("FPC", "ADMIN"),
+  validate(reviewChangeRequestSchema),
+  requestController.reviewChangeRequest
+);
+
+module.exports = router;
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\semester-results\semester.routes.js ==========
+const express = require("express");
+const router = express.Router();
+
+const {
+  createSemesterResult,
+  bulkUpsertSemesterResults,
+  getSemesterResultsByEducation,
+  getSemesterResultById,
+  updateSemesterResult,
+  deleteSemesterResult
+} = require("./semester.controller");
+
+router.post("/", createSemesterResult);
+router.post("/bulk", bulkUpsertSemesterResults);
+router.get("/education/:educationId", getSemesterResultsByEducation);
+router.get("/:id", getSemesterResultById);
+router.put("/:id", updateSemesterResult);
+router.delete("/:id", deleteSemesterResult);
+
+module.exports = router;
+
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\modules\students\student.routes.js ==========
+const express = require("express");
+const authenticate = require("../../middleware/auth.middleware");
+const { requireRoles } = require("../../middleware/role.middleware");
+const validate = require("../../middleware/validate.middleware");
+const {
+  uploadEducationDocument,
+  uploadProfilePhoto
+} = require("../../middleware/upload.middleware");
+const studentController = require("./student.controller");
+const {
+  studentIdParamSchema,
+  uploadDocumentValidationSchema,
+  verifyEducationValidationSchema,
+  verifyDocumentValidationSchema,
+  listStudentsQuerySchema,
+  updateOwnProfileSchema,
+  createStudentSchema,
+  restrictedEditSchema,
+  updateFieldPolicySchema,
+  requestContactVerificationSchema,
+  resendContactVerificationSchema,
+  confirmContactVerificationSchema,
+  getContactVerificationStatusSchema
+} = require("./student.validation");
+
+const router = express.Router();
+
+router.use(authenticate);
+
+// Student self-service routes (must come before /:id parameter routes)
+router.get("/me", requireRoles("STUDENT"), studentController.getOwnProfile);
+
+router.patch(
+  "/me/profile",
+  requireRoles("STUDENT"),
+  validate(updateOwnProfileSchema),
+  studentController.updateOwnProfile
+);
+
+router.post(
+  "/me/photo",
+  requireRoles("STUDENT"),
+  uploadProfilePhoto,
+  studentController.uploadOwnPhoto
+);
+
+router.get(
+  "/me/verification/status",
+  requireRoles("STUDENT"),
+  validate(getContactVerificationStatusSchema),
+  studentController.getContactVerificationStatus
+);
+
+router.post(
+  "/me/verification/request",
+  requireRoles("STUDENT"),
+  validate(requestContactVerificationSchema),
+  studentController.requestContactVerification
+);
+
+router.post(
+  "/me/verification/resend",
+  requireRoles("STUDENT"),
+  validate(resendContactVerificationSchema),
+  studentController.resendContactVerification
+);
+
+router.post(
+  "/me/verification/confirm",
+  requireRoles("STUDENT"),
+  validate(confirmContactVerificationSchema),
+  studentController.confirmContactVerification
+);
+
+router.get("/me/education", requireRoles("STUDENT"), studentController.getOwnEducation);
+
+router.post(
+  "/me/education/:educationId/documents",
+  requireRoles("STUDENT"),
+  uploadEducationDocument,
+  validate(uploadDocumentValidationSchema),
+  studentController.uploadOwnEducationDocument
+);
+
+// FPC / Admin routes
+router.get(
+  "/",
+  requireRoles("FPC", "ADMIN"),
+  validate(listStudentsQuerySchema),
+  studentController.listStudents
+);
+
+router.post(
+  "/",
+  requireRoles("FPC", "ADMIN"),
+  validate(createStudentSchema),
+  studentController.createStudent
+);
+
+router.get(
+  "/:id",
+  requireRoles("FPC", "ADMIN"),
+  validate(studentIdParamSchema),
+  studentController.getStudentById
+);
+
+router.patch(
+  "/:id/restricted",
+  requireRoles("FPC", "ADMIN"),
+  validate(restrictedEditSchema),
+  studentController.updateRestrictedStudentInfo
+);
+
+router.patch(
+  "/:id/field-policy",
+  requireRoles("FPC", "ADMIN"),
+  validate(updateFieldPolicySchema),
+  studentController.updateFieldPolicy
+);
+
+router.patch(
+  "/:id/education/:educationId/verify",
+  requireRoles("FPC", "ADMIN"),
+  validate(verifyEducationValidationSchema),
+  studentController.verifyStudentEducation
+);
+
+router.patch(
+  "/:id/documents/:documentId/verify",
+  requireRoles("FPC", "ADMIN"),
+  validate(verifyDocumentValidationSchema),
+  studentController.verifyStudentDocument
+);
+
+router.get(
+  "/:id/audit-logs",
+  requireRoles("FPC", "ADMIN"),
+  validate(studentIdParamSchema),
+  studentController.getStudentAuditLogs
+);
+
+module.exports = router;
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\routes\company.routes.js ==========
+const express = require("express");
+const router = express.Router();
+
+const {
+  getCompanies,
+  getCompanyById
+} = require("../controllers/company.controller");
+
+router.get("/", getCompanies);
+router.get("/:id", getCompanyById);
+
+module.exports = router;
+
+========== C:\Users\shanu\OneDrive\Desktop\Superset-cmrit\college-placement-portal\backend\src\routes\placement.routes.js ==========
+const express = require("express");
+const router = express.Router();
+
+const {
+  getPlacementStats
+} = require("../controllers/placement.controller");
+
+router.get("/stats", getPlacementStats);
+
+module.exports = router;

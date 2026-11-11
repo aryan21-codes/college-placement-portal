@@ -1,3 +1,4 @@
+
 const fs = require("fs");
 const path = require("path");
 const express = require("express");
@@ -17,14 +18,35 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
 
   app.disable("x-powered-by");
   app.set("trust proxy", trustProxy);
+
+  // CORS configuration
+  const allowedOrigins =
+    env.corsOrigin === "*"
+      ? true
+      : env.corsOrigin.split(",").map((item) => item.trim());
+
   app.use(
     cors({
-      origin: env.corsOrigin === "*" ? true : env.corsOrigin.split(",").map((item) => item.trim()),
-      credentials: true
+      origin: allowedOrigins,
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
     })
   );
+
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+
+  // Public health check
+  app.get("/health", asyncHandler(async (req, res) => {
+    await prisma.$queryRaw`SELECT 1`;
+
+    res.status(200).json({
+      success: true,
+      message: "College Placement Portal backend is running",
+      database: "connected",
+    });
+  }));
 
   // Public static serving only for profile photos
   app.use(
@@ -43,12 +65,17 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
           where: { storageKey },
           include: {
             education: {
-              include: { student: { select: { id: true, collegeId: true } } }
-            }
-          }
+              include: {
+                student: {
+                  select: { id: true, collegeId: true },
+                },
+              },
+            },
+          },
         });
+
         return doc?.education?.student ?? null;
-      }
+      },
     })
   );
 
@@ -60,15 +87,22 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
       lookupStudentScope: async (storageKey) => {
         const request = await prisma.profileChangeRequest.findFirst({
           where: { supportingDocumentKey: storageKey },
-          include: { student: { select: { id: true, collegeId: true } } }
+          include: {
+            student: {
+              select: { id: true, collegeId: true },
+            },
+          },
         });
+
         return request?.student ?? null;
-      }
+      },
     })
   );
 
+  // Main API routes
   app.use("/api", apiRouter);
 
+  // 404 and global error handling
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);
 
@@ -82,20 +116,30 @@ function createProtectedUploadHandler({ subdir, lookupStudentScope }) {
     const student = await lookupStudentScope(storageKey);
 
     if (!student) {
-      throw ApiError.notFound("Document not found", "DOCUMENT_NOT_FOUND");
+      throw ApiError.notFound(
+        "Document not found",
+        "DOCUMENT_NOT_FOUND"
+      );
     }
 
     if (req.user.role === "STUDENT") {
       if (student.id !== req.user.studentId) {
-        throw ApiError.forbidden("You can only access your own documents", "FORBIDDEN");
+        throw ApiError.forbidden(
+          "You can only access your own documents",
+          "FORBIDDEN"
+        );
       }
     } else {
       assertCollegeAccess(req.user, student.collegeId);
     }
 
     const filePath = path.join(env.uploadDir, subdir, safeFilename);
+
     if (!fs.existsSync(filePath)) {
-      throw ApiError.notFound("Document file missing from storage", "FILE_NOT_FOUND");
+      throw ApiError.notFound(
+        "Document file missing from storage",
+        "FILE_NOT_FOUND"
+      );
     }
 
     res.sendFile(filePath);
