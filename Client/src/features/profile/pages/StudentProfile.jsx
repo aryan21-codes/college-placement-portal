@@ -423,11 +423,12 @@ function StudentProfile() {
           </div>
 
           {/* Active Section */}
-          <section>
-            <h2 className="text-xl font-semibold text-slate-900">
-              {activeSection}
-            </h2>
-
+<section>
+  {activeSection !== 'Education Details' && (
+    <h2 className="text-xl font-semibold text-slate-900">
+      {activeSection}
+    </h2>
+  )}
             {/* BASIC DETAILS */}
             {activeSection === 'Basic Details' ? (
               <>

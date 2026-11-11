@@ -1,6 +1,5 @@
 
 import CurrentCourse from './CurrentCourse'
-import SemesterDetails from './SemesterDetails'
 import MarksheetUpload from './MarksheetUpload'
 import PreviousEducation from './PreviousEducation'
 import EducationGaps from './EducationGaps'
@@ -20,11 +19,8 @@ function EducationDetails() {
         </p>
       </div>
 
-      {/* Current Course */}
+      {/* Current Course - includes Semester Wise Scores */}
       <CurrentCourse />
-
-      {/* Semester Details */}
-      <SemesterDetails />
 
       {/* Marksheet Upload */}
       <MarksheetUpload />

@@ -35,21 +35,21 @@ function EducationGaps() {
 
     for (const gap of gaps) {
       if (
-        Number(gap.fromYear) > Number(gap.toYear) ||
         !gap.fromYear ||
         !gap.toYear ||
+        Number(gap.fromYear) > Number(gap.toYear) ||
         !gap.reason.trim()
       ) {
         return
       }
     }
 
-    setSavedGaps(gaps)
+    setSavedGaps(gaps.map((gap) => ({ ...gap })))
     setIsEditing(false)
   }
 
   const handleCancel = () => {
-    setGaps(savedGaps)
+    setGaps(savedGaps.map((gap) => ({ ...gap })))
     setIsEditing(false)
   }
 
@@ -121,7 +121,9 @@ function EducationGaps() {
                         max="2035"
                         required
                         value={gap.fromYear}
-                        onChange={(e) => handleChange(gap.id, 'fromYear', e.target.value)}
+                        onChange={(e) =>
+                          handleChange(gap.id, 'fromYear', e.target.value)
+                        }
                         placeholder="e.g. 2022"
                         className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
                       />
@@ -143,7 +145,9 @@ function EducationGaps() {
                         max="2035"
                         required
                         value={gap.toYear}
-                        onChange={(e) => handleChange(gap.id, 'toYear', e.target.value)}
+                        onChange={(e) =>
+                          handleChange(gap.id, 'toYear', e.target.value)
+                        }
                         placeholder="e.g. 2023"
                         className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
                       />
@@ -163,7 +167,9 @@ function EducationGaps() {
                         required
                         rows={3}
                         value={gap.reason}
-                        onChange={(e) => handleChange(gap.id, 'reason', e.target.value)}
+                        onChange={(e) =>
+                          handleChange(gap.id, 'reason', e.target.value)
+                        }
                         placeholder="Briefly explain the reason for the gap..."
                         className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
                       />

@@ -3,29 +3,64 @@ import { useState } from 'react'
 
 const initialEducation = [
   {
-    id: 'class10',
-    level: 'Class 10 (SSLC)',
+    id: 'class12',
+    level: 'CLASS XII',
+    program: '12th',
     institution: '',
     board: '',
-    stream: 'Not Applicable',
+    branch: '',
+    educationType: 'Full Time',
     passingYear: '',
-    percentage: '',
+    marksObtained: '',
+    totalMarks: '',
   },
   {
-    id: 'class12',
-    level: 'Class 12 (PUC)',
+    id: 'class10',
+    level: 'CLASS X',
+    program: '10th',
     institution: '',
     board: '',
-    stream: '',
+    branch: 'Not Applicable',
+    educationType: 'Full Time',
     passingYear: '',
-    percentage: '',
+    marksObtained: '',
+    totalMarks: '',
   },
 ]
 
 function PreviousEducation() {
   const [education, setEducation] = useState(initialEducation)
   const [savedEducation, setSavedEducation] = useState(initialEducation)
-  const [isEditing, setIsEditing] = useState(false)
+  const [editingId, setEditingId] = useState(null)
+  const [editSnapshot, setEditSnapshot] = useState(null)
+
+  const [documents, setDocuments] = useState({
+    class10: [],
+    class12: [],
+  })
+
+  const [errors, setErrors] = useState({})
+
+  const getPercentage = (item) => {
+    if (item.marksObtained === '' || item.totalMarks === '') {
+      return ''
+    }
+
+    const obtained = Number(item.marksObtained)
+    const total = Number(item.totalMarks)
+
+    if (
+      !Number.isFinite(obtained) ||
+      !Number.isFinite(total) ||
+      total <= 0 ||
+      obtained < 0 ||
+      obtained > total
+    ) {
+      return ''
+    }
+
+    return ((obtained / total) * 100).toFixed(2)
+  }
 
   const handleChange = (id, field, value) => {
     setEducation((previous) =>
@@ -35,190 +70,406 @@ function PreviousEducation() {
     )
   }
 
-  const handleSave = (e) => {
+  const handleEdit = (item) => {
+    setEditSnapshot({ ...item })
+    setEditingId(item.id)
+  }
+
+  const handleSave = (e, id) => {
     e.preventDefault()
-    setSavedEducation(education)
-    setIsEditing(false)
+
+    const item = education.find((entry) => entry.id === id)
+
+    if (
+      (item.marksObtained !== '' || item.totalMarks !== '') &&
+      getPercentage(item) === ''
+    ) {
+      return
+    }
+
+    setSavedEducation((previous) =>
+      previous.map((entry) =>
+        entry.id === id ? { ...item } : entry
+      )
+    )
+
+    setEditingId(null)
+    setEditSnapshot(null)
   }
 
   const handleCancel = () => {
-    setEducation(savedEducation)
-    setIsEditing(false)
+    if (editSnapshot) {
+      setEducation((previous) =>
+        previous.map((item) =>
+          item.id === editingId ? editSnapshot : item
+        )
+      )
+    }
+
+    setEditingId(null)
+    setEditSnapshot(null)
   }
+
+  const handleUpload = (id, e) => {
+    const files = Array.from(e.target.files || [])
+    const validTypes = [
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+    ]
+
+    const newFiles = []
+    const messages = []
+
+    files.forEach((file) => {
+      if (!validTypes.includes(file.type)) {
+        messages.push(`${file.name}: Only PDF, JPG and PNG are allowed.`)
+        return
+      }
+
+      if (file.size > 5 * 1024 * 1024) {
+        messages.push(`${file.name}: File must be smaller than 5 MB.`)
+        return
+      }
+
+      newFiles.push({
+        id: `${Date.now()}-${Math.random()}`,
+        name: file.name,
+        size: file.size,
+        url: URL.createObjectURL(file),
+      })
+    })
+
+    setDocuments((previous) => ({
+      ...previous,
+      [id]: [...previous[id], ...newFiles],
+    }))
+
+    setErrors((previous) => ({
+      ...previous,
+      [id]: messages.join(' '),
+    }))
+
+    e.target.value = ''
+  }
+
+  const handleDeleteDocument = (educationId, documentId) => {
+    setDocuments((previous) => {
+      const document = previous[educationId].find(
+        (item) => item.id === documentId
+      )
+
+      if (document) {
+        URL.revokeObjectURL(document.url)
+      }
+
+      return {
+        ...previous,
+        [educationId]: previous[educationId].filter(
+          (item) => item.id !== documentId
+        ),
+      }
+    })
+  }
+
+  const formatSize = (bytes) =>
+    `${(bytes / 1024).toFixed(1)} KB`
+
+  const fields = [
+    { label: 'Institution', name: 'institution' },
+    { label: 'Board / University', name: 'board' },
+    { label: 'Program / Degree', name: 'program' },
+    { label: 'Branch / Specialization', name: 'branch' },
+    { label: 'Education Type', name: 'educationType' },
+    { label: 'Year of Passing', name: 'passingYear' },
+  ]
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div>
-          <h3 className="text-lg font-semibold text-slate-800">
-            Previous Education
-          </h3>
-          <p className="mt-1 text-sm text-slate-500">
-            Add your school and pre-university academic qualifications.
-          </p>
-        </div>
 
-        {!isEditing && (
-          <button
-            type="button"
-            onClick={() => setIsEditing(true)}
-            className="rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
-          >
-            ✎ Edit Info
-          </button>
-        )}
+      {/* Section Heading */}
+      <div className="mb-6 border-b border-slate-200 pb-4">
+        <h3 className="text-lg font-semibold text-slate-800">
+          Previous Education
+        </h3>
+        <p className="mt-1 text-sm text-slate-500">
+          Your school and pre-university academic qualifications.
+        </p>
       </div>
 
-      <form onSubmit={handleSave} className="mt-5 space-y-6">
-        {education.map((item) => (
-          <div
-            key={item.id}
-            className="rounded-lg border border-slate-200 p-4 sm:p-5"
-          >
-            <h4 className="mb-5 font-semibold text-slate-800">
-              {item.level}
-            </h4>
+      {/* Class XII and Class X */}
+      <div className="space-y-8">
+        {education.map((item) => {
+          const isEditing = editingId === item.id
+          const percentage = getPercentage(item)
 
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-600">
-                  School / College Name
-                </label>
-                {isEditing ? (
-                  <input
-                    type="text"
-                    value={item.institution}
-                    onChange={(e) => handleChange(item.id, 'institution', e.target.value)}
-                    placeholder="Enter institution name"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                    required
-                  />
-                ) : (
-                  <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
-                    {item.institution || 'Not provided'}
-                  </p>
-                )}
-              </div>
+          return (
+            <div
+              key={item.id}
+              className="border-b border-slate-200 pb-7 last:border-b-0 last:pb-0"
+            >
+              {/* Qualification Header */}
+              <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center text-3xl">
+                    🎓
+                  </div>
 
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-600">
-                  Education Board
-                </label>
-                {isEditing ? (
-                  <select
-                    value={item.board}
-                    onChange={(e) => handleChange(item.id, 'board', e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                    required
-                  >
-                    <option value="">Select Board</option>
-                    <option value="CBSE">CBSE</option>
-                    <option value="ICSE">ICSE</option>
-                    <option value="State Board">State Board</option>
-                    <option value="ISC">ISC</option>
-                    <option value="Other">Other</option>
-                  </select>
-                ) : (
-                  <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
-                    {item.board || 'Not provided'}
-                  </p>
-                )}
-              </div>
-
-              {item.id === 'class12' && (
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-slate-600">
-                    Stream
-                  </label>
-                  {isEditing ? (
-                    <select
-                      value={item.stream}
-                      onChange={(e) => handleChange(item.id, 'stream', e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                      required
-                    >
-                      <option value="">Select Stream</option>
-                      <option value="Science">Science</option>
-                      <option value="Commerce">Commerce</option>
-                      <option value="Arts / Humanities">Arts / Humanities</option>
-                      <option value="Vocational">Vocational</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  ) : (
-                    <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
-                      {item.stream || 'Not provided'}
+                  <div>
+                    <h4 className="text-lg font-semibold text-slate-800">
+                      {item.level}
+                    </h4>
+                    <p className="mt-1 text-sm text-slate-500">
+                      {item.passingYear || 'Passing year not provided'}
                     </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-5">
+                  <div>
+                    <p className="text-xs text-slate-500">MARKS</p>
+                    <p className="mt-1 text-xl font-semibold text-emerald-600">
+                      {item.marksObtained !== '' && item.totalMarks !== ''
+                        ? `${item.marksObtained}/${item.totalMarks}`
+                        : '—'}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">PERCENTAGE</p>
+                    <p className="mt-1 text-xl font-semibold text-emerald-600">
+                      {percentage !== '' ? `${percentage}%` : '—'}
+                    </p>
+                  </div>
+
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(item)}
+                      className="rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50"
+                    >
+                      ✎ Edit Info
+                    </button>
                   )}
                 </div>
-              )}
-
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-600">
-                  Year of Passing
-                </label>
-                {isEditing ? (
-                  <input
-                    type="number"
-                    min="1990"
-                    max="2035"
-                    value={item.passingYear}
-                    onChange={(e) => handleChange(item.id, 'passingYear', e.target.value)}
-                    placeholder="e.g. 2022"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                    required
-                  />
-                ) : (
-                  <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
-                    {item.passingYear || 'Not provided'}
-                  </p>
-                )}
               </div>
 
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-600">
-                  Percentage (%)
-                </label>
-                {isEditing ? (
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    value={item.percentage}
-                    onChange={(e) => handleChange(item.id, 'percentage', e.target.value)}
-                    placeholder="e.g. 85.50"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
-                    required
-                  />
-                ) : (
-                  <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
-                    {item.percentage ? `${item.percentage}%` : 'Not provided'}
+              {/* Qualification Information */}
+              <form
+                onSubmit={(e) => handleSave(e, item.id)}
+                className="mt-5 border-t border-slate-200 pt-5"
+              >
+                <div className="space-y-4">
+                  {fields.map((field) => (
+                    <div
+                      key={field.name}
+                      className="grid grid-cols-1 gap-1 sm:grid-cols-[190px_1fr] sm:gap-5"
+                    >
+                      <label className="text-sm text-slate-500">
+                        {field.label}
+                      </label>
+
+                      {isEditing ? (
+                        field.name === 'educationType' ? (
+                          <select
+                            value={item[field.name]}
+                            onChange={(e) =>
+                              handleChange(item.id, field.name, e.target.value)
+                            }
+                            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                          >
+                            <option value="Full Time">Full Time</option>
+                            <option value="Part Time">Part Time</option>
+                            <option value="Distance Education">
+                              Distance Education
+                            </option>
+                          </select>
+                        ) : (
+                          <input
+                            type={field.name === 'passingYear' ? 'number' : 'text'}
+                            min={field.name === 'passingYear' ? '1990' : undefined}
+                            max={field.name === 'passingYear' ? '2035' : undefined}
+                            value={item[field.name]}
+                            onChange={(e) =>
+                              handleChange(item.id, field.name, e.target.value)
+                            }
+                            placeholder={`Enter ${field.label.toLowerCase()}`}
+                            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                            required={field.name !== 'branch'}
+                          />
+                        )
+                      ) : (
+                        <p className="text-sm font-medium text-slate-800">
+                          {item[field.name] || '—'}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Marks Inputs */}
+                {isEditing && (
+                  <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-sm text-slate-500">
+                        Marks Obtained
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max={item.totalMarks || undefined}
+                        value={item.marksObtained}
+                        onChange={(e) =>
+                          handleChange(item.id, 'marksObtained', e.target.value)
+                        }
+                        placeholder="Enter marks"
+                        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-sm text-slate-500">
+                        Total Marks
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.totalMarks}
+                        onChange={(e) =>
+                          handleChange(item.id, 'totalMarks', e.target.value)
+                        }
+                        placeholder="Enter total marks"
+                        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-sm text-slate-500">
+                        Calculated Percentage
+                      </label>
+                      <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-emerald-600">
+                        {percentage !== '' ? `${percentage}%` : 'Enter valid marks'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Edit Actions */}
+                {isEditing && (
+                  <div className="mt-5 flex flex-wrap gap-3 border-t border-slate-200 pt-5">
+                    <button
+                      type="submit"
+                      disabled={
+                        (item.marksObtained !== '' || item.totalMarks !== '') &&
+                        percentage === ''
+                      }
+                      className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Save Changes
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCancel}
+                      className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </form>
+
+              {/* Marksheet Documents */}
+              <div className="mt-6">
+                <h5 className="text-sm font-semibold text-slate-700">
+                  MARKSHEET
+                </h5>
+
+                <div className="mt-3 space-y-3">
+                  {documents[item.id].length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      No marksheet uploaded yet.
+                    </p>
+                  ) : (
+                    documents[item.id].map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="text-2xl">📄</span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-slate-800">
+                              {doc.name}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              {formatSize(doc.size)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-3 text-sm">
+                          <a
+                            href={doc.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-medium text-indigo-700 hover:underline"
+                          >
+                            Preview
+                          </a>
+
+                          <a
+                            href={doc.url}
+                            download={doc.name}
+                            className="font-medium text-indigo-700 hover:underline"
+                          >
+                            Download
+                          </a>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleDeleteDocument(item.id, doc.id)
+                            }
+                            className="font-medium text-red-600 hover:underline"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Upload */}
+                <div className="mt-4">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50">
+                    <span>+</span>
+                    Upload Marksheet
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      multiple
+                      onChange={(e) => handleUpload(item.id, e)}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <p className="mt-2 text-xs text-slate-500">
+                    PDF, JPG or PNG · Maximum 5 MB per file
+                  </p>
+                </div>
+
+                {errors[item.id] && (
+                  <p className="mt-3 text-sm text-red-600">
+                    {errors[item.id]}
                   </p>
                 )}
               </div>
             </div>
-          </div>
-        ))}
-
-        {isEditing && (
-          <div className="flex flex-wrap gap-3 border-t border-slate-200 pt-5">
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-700"
-            >
-              Save Changes
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-      </form>
+          )
+        })}
+      </div>
     </section>
   )
 }
