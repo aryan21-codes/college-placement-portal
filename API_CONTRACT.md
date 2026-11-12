@@ -1,104 +1,850 @@
-# College Placement Portal — API Contract
+# College Placement Portal ΓÇö Backend API Contract
 
-**Backend:** Node.js, Express, PostgreSQL, Prisma  
-**Base URL:** `http://localhost:5001/api`
+**Backend Stack:** Node.js, Express 5, PostgreSQL, Prisma ORM 6, JWT Authentication, Zod Validation, Multer Uploads
+**API Base URL:** `http://localhost:5001/api`
+**Static / Upload Base URL:** `http://localhost:5001`
 
-## 1. Health Check
+---
 
-### GET `/health`
+## Global Conventions
 
-Checks whether the backend is running.
+### Authentication Header
+All authenticated `/api/*` endpoints and protected `/uploads/*` file routes require:
 
-Example response:
-
-```json
-{
-  "status": "OK",
-  "message": "Placement Portal Backend is running"
-}
+```http
+Authorization: Bearer <accessToken>
 ```
 
-## 2. Students
+JWT claims embedded in `accessToken`: `sub` (User UUID), `role` (`STUDENT` | `FPC` | `ADMIN`), `collegeId` (`string | null`), `studentId` (`string | null`), `iss` (`"college-placement-portal"`).
 
-### GET `/students`
+### Standard JSON Response Envelopes
+All modular endpoints (`/api/health`, `/api/db-test`, `/api/auth/*`, `/api/students/*`, `/api/profile-requests/*`, `/api/identity-verification/*`) return consistent envelopes:
 
-Returns all students, including their email.
+- **Success (`200 OK` / `201 Created`)**
+  ```json
+  {
+    "success": true,
+    "message": "Human-readable status message",
+    "data": {},
+    "meta": {
+      "page": 1,
+      "limit": 20,
+      "total": 1,
+      "totalPages": 1
+    }
+  }
+  ```
+  *(Note: `meta` is only present on paginated list endpoints.)*
 
-### GET `/students/:id`
+- **Error (`4xx` / `5xx`)**
+  ```json
+  {
+    "success": false,
+    "error": {
+      "code": "MACHINE_READABLE_CODE",
+      "message": "Human-readable error description",
+      "details": {}
+    }
+  }
+  ```
+  *(Note: `details` is included only when validation issues, remaining OTP attempts, or rate-limit metadata apply. All `429 RATE_LIMIT_EXCEEDED` / `429 OTP_*` responses include the standard `Retry-After` HTTP response header when `details.retryAfterSeconds >= 1`.)*
 
-Returns one student by ID.
+### Common Auth / Validation / Error Codes
+| HTTP Status | Error Code | When Returned |
+|---|---|---|
+| `400` | `INVALID_JSON` | Malformed JSON payload |
+| `400` | `VALIDATION_ERROR` | Zod validation failed (`error.details` lists `{ field, message, code }`) |
+| `400` | `LIMIT_FILE_SIZE` / `INVALID_FILE_TYPE` / `FILE_EXTENSION_MISMATCH` | Upload violates 5MB max size, MIME allowlist, or MIME/extension match |
+| `401` | `MISSING_TOKEN` / `INVALID_TOKEN` / `TOKEN_EXPIRED` / `ACCOUNT_NOT_FOUND` | Missing, tampered, expired JWT, or deleted user |
+| `403` | `ACCOUNT_INACTIVE` | User account has `isActive: false` |
+| `403` | `INSUFFICIENT_ROLE` | Authenticated role lacks permission for the route |
+| `403` | `COLLEGE_SCOPE_REQUIRED` | `FPC` account does not have an assigned `collegeId` |
+| `403` | `CROSS_COLLEGE_ACCESS_DENIED` | `FPC` attempted to access/modify a student, request, or file from another college |
+| `404` | `ROUTE_NOT_FOUND` | Unknown endpoint |
+| `409` | `UNIQUE_CONSTRAINT_VIOLATION` | Duplicate DB unique value (`P2002`) not mapped to a more specific domain code |
+| `429` | `RATE_LIMIT_EXCEEDED` | Endpoint rate limit exceeded (returns `Retry-After` header) |
 
-### POST `/students`
+---
 
-Creates a student.
+## 1. Health & Database Check
+
+### `GET /api/health`
+- **Purpose:** Verify backend service availability.
+- **Auth:** Public
+- **Success (`200`):**
+  ```json
+  {
+    "success": true,
+    "message": "Placement Portal Backend is running",
+    "data": {
+      "status": "OK",
+      "uptimeSeconds": 12,
+      "timestamp": "2026-11-10T10:00:00.000Z"
+    }
+  }
+  ```
+
+### `GET /api/db-test`
+- **Purpose:** Verify PostgreSQL connectivity and count student records.
+- **Auth:** Public
+- **Success (`200`):**
+  ```json
+  {
+    "success": true,
+    "message": "Database connection is healthy",
+    "data": {
+      "database": "Connected",
+      "students": 2
+    }
+  }
+  ```
+
+---
+
+## 2. Module 1 ΓÇö Unified Authentication & Authorization
+
+Both `STUDENT` and `FPC` (and `ADMIN`) use the exact same authentication endpoints.
+Students may sign in with their primary institutional email (`User.email`) or with a **verified** personal email (`Student.personalEmail` where `PERSONAL_EMAIL` field status has `isVerified: true`).
+
+### `POST /api/auth/login`
+- **Purpose:** Authenticate `STUDENT`, `FPC`, or `ADMIN` and issue a Bearer JWT.
+- **Auth:** Public
+- **Rate Limits:**
+  - Per-IP limit: `AUTH_LOGIN_IP_RATE_LIMIT_MAX` (default `60`) per `AUTH_LOGIN_RATE_LIMIT_WINDOW_SECONDS` (default `900s`)
+  - Per-(IP + normalized email) limit: `AUTH_LOGIN_RATE_LIMIT_MAX` (default `15`) per `900s`
+  - Emits `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers; excess requests return `429 RATE_LIMIT_EXCEEDED` with `Retry-After`.
+- **Request Body (`application/json`):**
+  ```json
+  {
+    "email": "rahul@example.com",
+    "password": "demo_password_1"
+  }
+  ```
+  - **Validation:** `email` valid email (trimmed & lowercased), `password` non-empty string (`min: 1`, `max: 128`).
+- **Success (`200`):** *(never exposes `password` or `passwordHash`)*
+  ```json
+  {
+    "success": true,
+    "message": "Login successful",
+    "data": {
+      "accessToken": "<jwt>",
+      "user": {
+        "id": "uuid",
+        "email": "rahul@example.com",
+        "role": "STUDENT",
+        "isActive": true,
+        "collegeId": "uuid",
+        "college": { "id": "uuid", "name": "CMR Institute of Technology", "code": "CMRIT" },
+        "studentId": "uuid",
+        "student": {
+          "id": "uuid",
+          "usn": "1CM24IS001",
+          "name": "Rahul Sharma",
+          "branch": "ISE",
+          "department": "ISE",
+          "batch": 2028,
+          "cgpa": 8.5,
+          "personalEmail": "rahul.personal@gmail.com",
+          "phoneNumber": "+919876543210",
+          "profileImageUrl": null
+        },
+        "createdAt": "2026-11-10T09:00:00.000Z",
+        "updatedAt": "2026-11-10T09:00:00.000Z"
+      }
+    }
+  }
+  ```
+- **Errors:**
+  - `401 INVALID_CREDENTIALS` ΓÇö Email not found or incorrect password
+  - `403 ACCOUNT_INACTIVE` ΓÇö User account is deactivated (`isActive: false`)
+  - `403 PERSONAL_EMAIL_UNVERIFIED` ΓÇö Matched `Student.personalEmail`, but `PERSONAL_EMAIL` is not verified
+  - `429 RATE_LIMIT_EXCEEDED` ΓÇö Too many login attempts
+
+### `GET /api/auth/me`
+- **Purpose:** Return the currently authenticated user's account context (`STUDENT`, `FPC`, or `ADMIN`).
+- **Auth:** Bearer token (`STUDENT`, `FPC`, `ADMIN`)
+- **Success (`200`):** Returns sanitized `user` object (same `user` shape as `/api/auth/login`).
+- **Errors:** `401`, `403 ACCOUNT_INACTIVE`, `404 USER_NOT_FOUND`
+
+### `POST /api/auth/change-password`
+- **Purpose:** Change authenticated user's password after verifying `currentPassword`.
+- **Auth:** Bearer token (`STUDENT`, `FPC`, `ADMIN`)
+- **Rate Limit:** Per-user limit `AUTH_PASSWORD_CHANGE_RATE_LIMIT_MAX` (default `10`) per `AUTH_PASSWORD_CHANGE_RATE_LIMIT_WINDOW_SECONDS` (default `900s`).
+- **Request Body (`application/json`):**
+  ```json
+  {
+    "currentPassword": "demo_password_1",
+    "newPassword": "NewStrongPassword123"
+  }
+  ```
+  - **Validation:** `currentPassword` non-empty (`1..128`), `newPassword` (`8..128` characters).
+- **Success (`200`):**
+  ```json
+  {
+    "success": true,
+    "message": "Password changed successfully",
+    "data": { "passwordUpdated": true }
+  }
+  ```
+- **Errors:**
+  - `401 INVALID_CURRENT_PASSWORD` ΓÇö `currentPassword` does not match stored bcrypt hash
+  - `400 SAME_PASSWORD` ΓÇö `newPassword` equals `currentPassword`
+  - `403 ACCOUNT_INACTIVE`
+  - `429 RATE_LIMIT_EXCEEDED`
+
+---
+
+## 3. Module 2 ΓÇö Basic Profile, Field Policies, Contact OTP, Education & Documents
+
+Every basic profile field exposes independent state attributes distinguishing verification, locking, and provenance:
+- `isVerified` (`boolean`): Whether the current value is verified.
+- `isLocked` (`boolean`): Whether direct modification / change requests are locked. *(A field can be `isVerified: true` while `isLocked: false`, e.g., OTP-verified phone/personal email, FPC-approved change request fields, or policy-unlocked primary email.)*
+- `verificationSource` (`VerificationSource`): `NONE` | `COLLEGE_POLICY` | `FPC_VERIFIED` | `EMAIL_OTP` | `PHONE_OTP` | `DOCUMENT_VERIFIED` | `EXTERNAL_SYNC` | `MOCK_PROVIDER`
+- `allowChangeRequest` (`boolean`), `editableByStudent` (`boolean`), `requestRequired` (`boolean`), `canRequestChange` (`boolean`), `requiresSupportingDocument` (`boolean`), `displayIndicator` (`string | null`)
+
+| `ProfileField` | DB Column (`type`) | Editable by Student Directly | Verification / Change Policy |
+|---|---|---|---|
+| `FULL_NAME` | `Student.name` (`VARCHAR`) | No (`403 RESTRICTED_FIELD_EDIT`) | Profile change request (requires `supportingDocument` upload) |
+| `DATE_OF_BIRTH` | `Student.dateOfBirth` (`DATE`) | No (`403 RESTRICTED_FIELD_EDIT`) | Profile change request (`YYYY-MM-DD`, age 14ΓÇô100) |
+| `GENDER` | `Student.gender` (`VARCHAR`) | No (`403 RESTRICTED_FIELD_EDIT`) | Profile change request (`MALE`, `FEMALE`, `OTHER`, `PREFER_NOT_TO_SAY`) |
+| `COLLEGE` | `Student.collegeId` (`FK`) | No (`403 RESTRICTED_FIELD_EDIT`) | Default `isVerified: true`, `isLocked: true`, `COLLEGE_POLICY`; editable only by `ADMIN` |
+| `PHONE_NUMBER` | `Student.phoneNumber` (`VARCHAR`) | Yes (`^\+?[1-9]\d{9,14}$`) | Editing resets `isVerified: false`, revokes pending SMS OTP; OTP verification sets `isVerified: true, isLocked: false, PHONE_OTP` |
+| `PRIMARY_EMAIL` | `User.email` (`VARCHAR`) | Policy-controlled | Default `isVerified: true`, `isLocked: true`, `COLLEGE_POLICY`; editable by student only if unlocked via FPC/Admin field policy |
+| `PERSONAL_EMAIL` | `Student.personalEmail` (`VARCHAR`) | Yes (valid email, lowercased) | Editing resets `isVerified: false`, revokes pending Email OTP; OTP verification sets `isVerified: true, isLocked: false, EMAIL_OTP` |
+| `PROFILE_PHOTO` | `Student.profileImageUrl` (`URL`) | Yes (HTTP/HTTPS URL or `/uploads/profile-photos/*`) | Direct URL or `POST /api/students/me/photo` |
+
+### Student Endpoints (`role: STUDENT`)
+
+#### `GET /api/students/me`
+- **Purpose:** View own profile with per-field `isVerified`, `isLocked`, `verificationSource`, `allowedChangeRequestFields`, and `identityVerification` summary.
+- **Auth:** Bearer token (`STUDENT`)
+- **Success (`200`):**
+  ```json
+  {
+    "success": true,
+    "message": "Student profile fetched",
+    "data": {
+      "id": "uuid",
+      "userId": "uuid",
+      "usn": "1CM24IS001",
+      "name": "Rahul Sharma",
+      "dateOfBirth": "2004-06-15",
+      "gender": "MALE",
+      "branch": "ISE",
+      "department": "ISE",
+      "batch": 2028,
+      "cgpa": 8.5,
+      "admissionYear": 2024,
+      "currentSemester": 5,
+      "primaryEmail": "rahul@example.com",
+      "personalEmail": "rahul.personal@gmail.com",
+      "phoneNumber": "+919876543210",
+      "profileImageUrl": null,
+      "identityVerified": false,
+      "identityVerification": {
+        "isVerified": false,
+        "verificationSource": "NONE",
+        "isMock": false,
+        "displayBadge": null,
+        "displayShortBadge": null
+      },
+      "allowedChangeRequestFields": ["FULL_NAME", "DATE_OF_BIRTH", "GENDER"],
+      "collegeId": "uuid",
+      "college": { "id": "uuid", "name": "CMR Institute of Technology", "code": "CMRIT" },
+      "fields": {
+        "FULL_NAME": {
+          "value": "Rahul Sharma",
+          "fieldName": "FULL_NAME",
+          "label": "Full name",
+          "isVerified": false,
+          "isLocked": false,
+          "verificationSource": "NONE",
+          "allowChangeRequest": true,
+          "verifiedAt": null,
+          "verifiedById": null,
+          "editableByStudent": false,
+          "requestRequired": true,
+          "canRequestChange": true,
+          "requiresSupportingDocument": true,
+          "displayIndicator": null
+        }
+      },
+      "createdAt": "2026-11-10T09:00:00.000Z",
+      "updatedAt": "2026-11-10T09:00:00.000Z"
+    }
+  }
+  ```
+
+#### `PATCH /api/students/me/profile`
+- **Purpose:** Edit student-permitted profile fields (`phoneNumber`, `personalEmail`, `profileImageUrl`, and `primaryEmail` only if `PRIMARY_EMAIL` field policy has `isLocked: false`).
+- **Auth:** Bearer token (`STUDENT`)
+- **Request Body (`application/json`):** Any subset of:
+  ```json
+  {
+    "phoneNumber": "+919876543210",
+    "personalEmail": "rahul.new@gmail.com",
+    "profileImageUrl": "https://cdn.example.com/photo.jpg"
+  }
+  ```
+- **Authorization & Integrity Rules:**
+  - Sending restricted keys (`name`, `dateOfBirth`, `gender`, `collegeId`, `usn`, `branch`, `department`, `batch`, `cgpa`, `admissionYear`, `currentSemester`, `identityVerified`, `isVerified`, `isLocked`, `verificationSource`, `allowChangeRequest`, `fieldStatuses`) returns `403 RESTRICTED_FIELD_EDIT`.
+  - Sending `primaryEmail` while `PRIMARY_EMAIL.isLocked === true` returns `403 POLICY_CONTROLLED_FIELD`.
+  - Modifying `phoneNumber`, `personalEmail`, or unlocked `primaryEmail` atomically resets `isVerified: false`, `verificationSource: "NONE"`, `verifiedAt: null`, `verifiedById: null`, and revokes any active `PENDING` OTP challenge for that channel.
+  - Duplicate `personalEmail` or `primaryEmail` returns `409 EMAIL_IN_USE`.
+- **Success (`200`):** `"Student profile updated"` with formatted student profile object.
+
+#### `POST /api/students/me/photo`
+- **Purpose:** Upload a student profile photo image.
+- **Auth:** Bearer token (`STUDENT`)
+- **Content-Type:** `multipart/form-data`
+- **Form Field:** `photo` (allowed MIME types: `image/jpeg`, `image/png`, `image/webp`; extension must match MIME type; max 5MB / `MAX_FILE_SIZE_BYTES`).
+- **Success (`200`):** `"Profile photo updated"` with formatted student profile containing updated `profileImageUrl` (`/uploads/profile-photos/<uuid>.<ext>`).
+- **Errors:** `400 FILE_REQUIRED`, `400 INVALID_FILE_TYPE`, `400 FILE_EXTENSION_MISMATCH`, `400 LIMIT_FILE_SIZE`
+
+#### `GET /api/students/me/verification/status`
+- **Purpose:** Retrieve contact OTP verification state, masked target, active challenge expiry/attempts remaining, resend cooldown, and gateway acceptance status.
+- **Auth:** Bearer token (`STUDENT`)
+- **Query Params:** `fieldName` (optional: `PHONE_NUMBER` | `PERSONAL_EMAIL`)
+- **Success (`200`):** `"Contact verification status fetched"`
+
+#### `POST /api/students/me/verification/request`
+- **Purpose:** Issue a 6-digit contact OTP challenge sent out-of-band via configured SMS/Email delivery provider. Never returns plaintext OTP (`otp` / `devOtp`) in responses.
+- **Auth:** Bearer token (`STUDENT`)
+- **Request Body (`application/json`, strict):**
+  ```json
+  { "fieldName": "PHONE_NUMBER" }
+  ```
+  - Allowed `fieldName`: `"PHONE_NUMBER"` | `"PERSONAL_EMAIL"`.
+- **Success (`200`):** `"Verification challenge issued"` with sanitized metadata (`challengeId`, `fieldName`, `channel`, `maskedTarget`, `expiresAt`, `resendAvailableAt`, `remainingAttempts`, `resendsRemaining`, `providerAccepted`, `acceptanceStatus`, `recipientDeliveryConfirmed`).
+- **Errors:** `400`, `403 CONTACT_OWNERSHIP_VIOLATION`, `429 OTP_RESEND_COOLDOWN` / `429 OTP_RESEND_LIMIT_EXCEEDED` / `429 OTP_IP_RATE_LIMITED` (all include `Retry-After`), `503 OTP_DELIVERY_PROVIDER_DISABLED` / `503 EMAIL_DELIVERY_FAILED` / `503 SMS_DELIVERY_FAILED`
+
+#### `POST /api/students/me/verification/resend`
+- **Purpose:** Reissue a contact OTP challenge (subject to 60s cooldown & hourly max 5 sends per user+purpose / target, superseding active prior pending challenges).
+- **Auth:** Bearer token (`STUDENT`)
+- **Request Body (`application/json`, strict):**
+  ```json
+  { "fieldName": "PERSONAL_EMAIL" }
+  ```
+- **Success (`200`):** `"Verification challenge reissued"` with updated sanitized challenge metadata.
+
+#### `POST /api/students/me/verification/confirm`
+- **Purpose:** Confirm 6-digit contact OTP inside a PostgreSQL row-locked transaction (`SELECT ... FOR UPDATE`), consume single-use challenge, and set `isVerified: true`, `isLocked: false`, `verificationSource: "PHONE_OTP" | "EMAIL_OTP"`.
+- **Auth:** Bearer token (`STUDENT`)
+- **Request Body (`application/json`, strict):**
+  ```json
+  {
+    "fieldName": "PHONE_NUMBER",
+    "otp": "123456"
+  }
+  ```
+  - **Validation:** `otp` must be a trimmed string matching `/^\d{6}$/` (`OTP_LENGTH=6` fixed policy).
+- **Success (`200`):** `"Contact field verified"` with refreshed student profile (`fields.<FIELD>.isVerified === true`, `fields.<FIELD>.isLocked === false`).
+- **Errors:**
+  - `400 INVALID_OTP` (`error.details.remainingAttempts`)
+  - `400 OTP_EXPIRED`
+  - `400 OTP_NOT_FOUND` (no active/provider-accepted challenge)
+  - `429 OTP_MAX_ATTEMPTS_EXCEEDED`
+
+#### `GET /api/students/me/education`
+- **Purpose:** View own education records, semester results (ordered by `semesterNumber` asc), uploaded documents (ordered desc), and verifier summary.
+- **Auth:** Bearer token (`STUDENT`)
+- **Success (`200`):** `"Education records fetched"` with array of education records (`CLASS_10`, `CLASS_12`, `UNDERGRADUATE`, `POSTGRADUATE`, `DIPLOMA`).
+
+#### `POST /api/students/me/education/:educationId/documents`
+- **Purpose:** Upload a permitted education document for one of the student's own education records.
+- **Auth:** Bearer token (`STUDENT`)
+- **Path Params:** `educationId` (UUID)
+- **Content-Type:** `multipart/form-data`
+- **Form Fields:**
+  - `file` (required): `application/pdf`, `image/jpeg`, `image/png`, `image/webp` (max 5MB; extension must match MIME type)
+  - `type` (required): `CLASS_10_MARKSHEET` | `CLASS_12_MARKSHEET` | `SEMESTER_MARKSHEET` | `DEGREE_CERTIFICATE` | `OTHER`
+  - `semesterResultId` (optional UUID): must belong to `:educationId`
+- **Success (`201`):** `"Education document uploaded"` with created `EducationDocument` (`verificationStatus: "PENDING"`, protected `fileUrl: "/uploads/documents/<uuid>.<ext>"`).
+- **Errors:** `400 FILE_REQUIRED` / `400 INVALID_SEMESTER_RESULT`, `403 FORBIDDEN` (other student's education record), `404 EDUCATION_NOT_FOUND`
+
+---
+
+### FPC & Admin Endpoints (`role: FPC, ADMIN`)
+
+All `FPC` routes strictly scope queries and mutations to `req.user.collegeId`; cross-college record access returns `403 CROSS_COLLEGE_ACCESS_DENIED`.
+
+#### `GET /api/students`
+- **Purpose:** List students belonging to FPC's college (or filterable by `collegeId` for `ADMIN`).
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Query Params:**
+  - `page` (int >= 1, default `1`)
+  - `limit` (int 1..100, default `20`)
+  - `branch` (string, case-insensitive exact match)
+  - `department` (string, case-insensitive exact match)
+  - `batch` (int `2000..2100`)
+  - `search` (string ΓÇö matches `name`, `usn`, or `user.email`)
+  - `collegeId` (UUID ΓÇö respected for `ADMIN`; ignored/overridden to `actor.collegeId` for `FPC`)
+- **Success (`200`):** `"Students fetched"`, `data`: array of formatted student profiles, `meta`: `{ page, limit, total, totalPages }`.
+
+#### `POST /api/students`
+- **Purpose:** Create a new student account (`User` + `Student` + initialized `ProfileFieldStatus` defaults) in one transaction.
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Request Body (`application/json`):**
+  ```json
+  {
+    "email": "student@cmrit.ac.in",
+    "password": "TempPassword123",
+    "usn": "1CM24CS010",
+    "name": "Priya Nair",
+    "branch": "CSE",
+    "department": "CSE",
+    "batch": 2028,
+    "cgpa": 8.9,
+    "collegeId": "uuid-optional-for-fpc",
+    "dateOfBirth": "2005-02-14",
+    "gender": "FEMALE",
+    "phoneNumber": "+919876543211",
+    "personalEmail": "priya@gmail.com",
+    "admissionYear": 2024,
+    "currentSemester": 5
+  }
+  ```
+- **Success (`201`):** `"Student created successfully"` with formatted student profile.
+- **Errors:** `400 COLLEGE_REQUIRED`, `403 CROSS_COLLEGE_ACCESS_DENIED`, `404 COLLEGE_NOT_FOUND`, `409 UNIQUE_CONSTRAINT_VIOLATION`
+
+#### `GET /api/students/:id`
+- **Purpose:** View full student profile, field statuses, `educationRecords` (with `semesterResults` & `documents`), and up to 20 recent `profileChangeRequests`.
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Path Params:** `id` (Student UUID)
+- **Success (`200`):** `"Student profile fetched"`
+- **Errors:** `403 CROSS_COLLEGE_ACCESS_DENIED`, `404 STUDENT_NOT_FOUND`
+
+#### `PATCH /api/students/:id/restricted`
+- **Purpose:** Edit restricted student details atomically inside a row-locked PostgreSQL transaction with mandatory `AuditLog` entries (`action: "FPC_RESTRICTED_EDIT"`).
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Path Params:** `id` (Student UUID)
+- **Request Body (`application/json`):** At least one editable field + mandatory `reason`:
+  ```json
+  {
+    "name": "Rahul K Sharma",
+    "dateOfBirth": "2004-06-16",
+    "gender": "MALE",
+    "primaryEmail": "rahul.k@cmrit.ac.in",
+    "usn": "1CM24IS002",
+    "branch": "ISE",
+    "department": "ISE",
+    "batch": 2028,
+    "cgpa": 9.1,
+    "admissionYear": 2024,
+    "currentSemester": 6,
+    "reason": "Verified against official registrar records"
+  }
+  ```
+  - **Notes:** `collegeId` transfer is permitted only for `ADMIN` (`403 ADMIN_ONLY_FIELD` for `FPC`). Editing `name`, `dateOfBirth`, `gender`, `primaryEmail`, or `collegeId` also upserts the corresponding `ProfileFieldStatus` (`isVerified: true, verificationSource: "FPC_VERIFIED"`). `reason` must be 5ΓÇô500 characters.
+- **Success (`200`):** `"Restricted student information updated with audit log"` with updated student profile.
+- **Errors:** `400 NO_CHANGES_DETECTED`, `403 CROSS_COLLEGE_ACCESS_DENIED` / `403 ADMIN_ONLY_FIELD`, `404 STUDENT_NOT_FOUND` / `404 COLLEGE_NOT_FOUND`, `409 EMAIL_IN_USE`
+
+#### `PATCH /api/students/:id/field-policy`
+- **Purpose:** Configure independent `isVerified`, `isLocked`, `verificationSource`, or `allowChangeRequest` policy flags for a specific `ProfileField` with `AuditLog` (`FIELD_POLICY_UPDATED`).
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Path Params:** `id` (Student UUID)
+- **Request Body (`application/json`):**
+  ```json
+  {
+    "fieldName": "PRIMARY_EMAIL",
+    "isVerified": true,
+    "isLocked": false,
+    "verificationSource": "COLLEGE_POLICY",
+    "allowChangeRequest": false,
+    "reason": "Allow student to update college email alias while keeping policy verification"
+  }
+  ```
+  - **Validation:** `fieldName` valid `ProfileField`, at least one policy flag provided, `reason` (3ΓÇô500 chars).
+- **Success (`200`):** `"Profile field policy updated"` with updated student profile.
+
+#### `PATCH /api/students/:id/education/:educationId/verify`
+- **Purpose:** Verify or reject a student's education record inside a transaction with `AuditLog` (`EDUCATION_VERIFIED` or `EDUCATION_REJECTED`).
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Path Params:** `id` (Student UUID), `educationId` (Education UUID)
+- **Request Body (`application/json`):**
+  ```json
+  {
+    "status": "VERIFIED",
+    "remarks": "Transcript matches university portal",
+    "verifyDocuments": true
+  }
+  ```
+  - **Validation:** `status` (`VERIFIED` | `REJECTED`), `remarks` required (min 3 chars, max 500) when `status === "REJECTED"`, `verifyDocuments` (boolean, default `false` ΓÇö when `true`, updates all `PENDING` documents attached to that `educationId`).
+- **Success (`200`):** `"Education verification status updated"` with updated education record (`semesterResults`, `documents`, `verifiedBy`).
+
+#### `PATCH /api/students/:id/documents/:documentId/verify`
+- **Purpose:** Verify or reject an individual education document with `AuditLog` (`DOCUMENT_VERIFIED` or `DOCUMENT_REJECTED`).
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Path Params:** `id` (Student UUID), `documentId` (EducationDocument UUID)
+- **Request Body (`application/json`):**
+  ```json
+  {
+    "status": "REJECTED",
+    "remarks": "Scan is cropped at the bottom"
+  }
+  ```
+  - **Validation:** `remarks` required (min 3 chars, max 500) when `REJECTED`.
+- **Success (`200`):** `"Document verification status updated"`
+
+#### `GET /api/students/:id/audit-logs`
+- **Purpose:** Fetch chronological (newest first) audit trail for a student.
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Path Params:** `id` (Student UUID)
+- **Success (`200`):** `"Student audit logs fetched"` with array of `AuditLog` entries (`actor`, `action`, `fieldName`, `oldValue`, `newValue`, `reason`, `ipAddress`, `metadata`, `createdAt`).
+
+---
+
+## 4. Module 3 ΓÇö Profile Change Requests & FPC Review Workflow
+
+Only identity fields (`FULL_NAME`, `DATE_OF_BIRTH`, `GENDER`) are requestable (`allowedChangeRequestFields` on `GET /api/students/me`).
+Once identity verification locks those fields (or if locked by policy), `isLocked: true`, `allowChangeRequest: false`, `allowedChangeRequestFields` becomes `[]`, and submissions fail with `403`.
+
+### `POST /api/profile-requests`
+- **Purpose:** Submit a `PENDING` profile change request with server-captured `oldValue` and optional/required supporting proof document.
+- **Auth:** Bearer token (`STUDENT`)
+- **Content-Type:** `application/json` OR `multipart/form-data`
+- **Fields / Body (`strict`):**
+  - `fieldName` (required): `"FULL_NAME"` | `"DATE_OF_BIRTH"` | `"GENDER"`
+  - `requestedValue` (required, string 1ΓÇô200 chars): validated per field (`FULL_NAME` 2ΓÇô120 chars; `DATE_OF_BIRTH` `YYYY-MM-DD`, age 14ΓÇô100; `GENDER` `MALE` | `FEMALE` | `OTHER` | `PREFER_NOT_TO_SAY`)
+  - `reason` (required, string 5ΓÇô500 chars)
+  - `supportingDocument` (`multipart/form-data` file, PDF/JPEG/PNG/WEBP max 5MB): **mandatory** when `fieldName === "FULL_NAME"`, optional for `DATE_OF_BIRTH` and `GENDER`.
+- **Concurrency & Uniqueness Guarantee:** Enforces at most one `PENDING` request per `(studentId, fieldName)` at both the service layer and PostgreSQL partial unique index level (`"ProfileChangeRequest_one_pending_per_student_field_idx"`). Concurrent duplicate submissions yield `409 DUPLICATE_PENDING_REQUEST` (and clean up any rejected uploaded temp file).
+- **Success (`201`):** `"Profile change request submitted"`
+  ```json
+  {
+    "success": true,
+    "message": "Profile change request submitted",
+    "data": {
+      "id": "uuid",
+      "studentId": "uuid",
+      "fieldName": "FULL_NAME",
+      "oldValue": "Rahul Sharma",
+      "requestedValue": "Rahul K Sharma",
+      "reason": "Official gazette name update",
+      "supportingDocumentName": "gazette.pdf",
+      "supportingDocumentKey": "change-requests/<uuid>.pdf",
+      "supportingDocumentUrl": "/uploads/change-requests/<uuid>.pdf",
+      "supportingDocumentMimeType": "application/pdf",
+      "supportingDocumentSizeBytes": 12345,
+      "status": "PENDING",
+      "reviewedById": null,
+      "reviewRemarks": null,
+      "reviewedAt": null,
+      "student": { "id": "uuid", "usn": "1CM24IS001", "name": "Rahul Sharma", "collegeId": "uuid" },
+      "reviewedBy": null,
+      "createdAt": "2026-11-10T10:00:00.000Z",
+      "updatedAt": "2026-11-10T10:00:00.000Z"
+    }
+  }
+  ```
+- **Errors:**
+  - `400 SUPPORTING_DOCUMENT_REQUIRED` ΓÇö `FULL_NAME` request missing `supportingDocument`
+  - `400 NO_CHANGE_REQUESTED` ΓÇö `requestedValue` equals current DB value
+  - `400 INVALID_FULL_NAME` / `INVALID_DATE_OF_BIRTH` / `INVALID_GENDER`
+  - `403 IDENTITY_LOCKED_BY_VERIFICATION` / `EXTERNAL_SYNC_LOCKED` / `FIELD_LOCKED`
+  - `409 DUPLICATE_PENDING_REQUEST` ΓÇö Active `PENDING` request already exists for this `(studentId, fieldName)`
+
+### `GET /api/profile-requests/me`
+- **Purpose:** List authenticated student's own change requests.
+- **Auth:** Bearer token (`STUDENT`)
+- **Query Params:** `status` (`PENDING` | `APPROVED` | `REJECTED`), `fieldName` (`FULL_NAME` | `DATE_OF_BIRTH` | `GENDER`), `page` (default `1`), `limit` (1..100, default `20`).
+- **Success (`200`):** `"Profile change requests fetched"` (`data`: array, `meta`: pagination)
+
+### `GET /api/profile-requests`
+- **Purpose:** List change requests scoped to FPC's college (or all colleges for `ADMIN`).
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Query Params:** `status`, `fieldName`, `studentId` (UUID), `page`, `limit`.
+- **Success (`200`):** `"Profile change requests fetched"` (`data`: array, `meta`: pagination)
+
+### `GET /api/profile-requests/:id`
+- **Purpose:** Fetch single change request (`STUDENT` if owner, `FPC` if same college, `ADMIN` any).
+- **Auth:** Bearer token (`STUDENT`, `FPC`, `ADMIN`)
+- **Path Params:** `id` (Change request UUID)
+- **Success (`200`):** `"Profile change request fetched"`
+- **Errors:** `403 FORBIDDEN` (student viewing another student's request), `403 CROSS_COLLEGE_ACCESS_DENIED`, `404 CHANGE_REQUEST_NOT_FOUND`
+
+### `PATCH /api/profile-requests/:id/review`
+- **Purpose:** Approve or reject a `PENDING` change request atomically inside a single PostgreSQL transaction with row-level locks (`SELECT ... FOR UPDATE` on parent `Student` and `ProfileChangeRequest`).
+- **Auth:** Bearer token (`FPC`, `ADMIN`)
+- **Path Params:** `id` (Change request UUID)
+- **Request Body (`application/json`, strict):**
+  ```json
+  {
+    "status": "APPROVED",
+    "reviewRemarks": "Verified supporting gazette PDF"
+  }
+  ```
+  - **Validation:** `status` (`"APPROVED"` | `"REJECTED"`), `reviewRemarks` optional on `APPROVED` (max 500), **mandatory (>= 3 chars)** on `REJECTED`.
+- **Transactional Behavior:**
+  - `APPROVED`: verifies college access (`403 CROSS_COLLEGE_ACCESS_DENIED`), atomically claims `PENDING` row (`409 REQUEST_ALREADY_REVIEWED` on race/replay), verifies DB value still equals `oldValue` (`409 STALE_CHANGE_REQUEST`), verifies field is still unlocked (`409 FIELD_LOCKED_CONFLICT`), updates `Student`/`User`, upserts `ProfileFieldStatus` (`isVerified: true, isLocked: false, verificationSource: "FPC_VERIFIED"`), and creates `AuditLog` (`CHANGE_REQUEST_APPROVED`). If any step fails, PostgreSQL rolls back the entire transaction cleanly.
+  - `REJECTED`: marks request `REJECTED`, keeps existing `Student` data untouched, and creates `AuditLog` (`CHANGE_REQUEST_REJECTED`).
+- **Success (`200`):** `"Profile change request approved"` or `"Profile change request rejected"` with updated request object.
+
+---
+
+## 5. File Upload Serving Routes (`/uploads/*`)
+
+| Endpoint | Auth | Scope / Rules |
+|---|---|---|
+| `GET /uploads/profile-photos/:filename` | Public | Serves static profile photo images |
+| `GET /uploads/documents/:filename` | Bearer token (`STUDENT`, `FPC`, `ADMIN`) | Student: owner only (`403 FORBIDDEN`); FPC: same college (`403 CROSS_COLLEGE_ACCESS_DENIED`); prevents path traversal via `path.basename` |
+| `GET /uploads/change-requests/:filename` | Bearer token (`STUDENT`, `FPC`, `ADMIN`) | Student: owner only (`403 FORBIDDEN`); FPC: same college (`403 CROSS_COLLEGE_ACCESS_DENIED`); prevents path traversal via `path.basename` |
+
+---
+
+## 6. Identity Verification (Provider-Independent Architecture)
+
+Configured via `IDENTITY_VERIFICATION_PROVIDER` (`MOCK_PROVIDER` permitted only when `NODE_ENV` is explicitly `development` or `test`; rejected in `production`, `staging`, `qa`, unset, and unknown environments). `DISABLED` is valid in all environments.
+
+### `GET /api/identity-verification/status`
+- **Auth:** Bearer token (`STUDENT`)
+- **Purpose:** Returns current status (`UNVERIFIED`, `PENDING`, `VERIFIED`, `FAILED`, `EXPIRED`, `CANCELLED`), `canStartVerification`, `hasRequiredProfileFields`, `allowedChangeRequestFields`, per-field `identityFields` (`FULL_NAME`, `DATE_OF_BIRTH`, `GENDER`), `displayBadge`, `displayShortBadge`, `activeSession`, and `latestSession`.
+
+### `POST /api/identity-verification/start`
+- **Auth:** Bearer token (`STUDENT`)
+- **Purpose:** Starts a persistent `PENDING` session (DB partial unique index permits at most one `PENDING` session per student). Returns `201 Created` with `{ session, isMock, notice }`.
+- **Errors:** `400 INCOMPLETE_IDENTITY_PROFILE`, `409 ALREADY_IDENTITY_VERIFIED` / `409 PENDING_VERIFICATION_SESSION_EXISTS`, `503` (provider disabled/unavailable)
+
+### `POST /api/identity-verification/:sessionId/complete`
+- **Auth:** Bearer token (`STUDENT`)
+- **Availability:** Omitted when `IDENTITY_VERIFICATION_PROVIDER=MOCK_PROVIDER` outside `development`/`test`.
+- **Request Body (`application/json`, strict):** `{}` (must not override verified fields or status).
+- **Success (`200`):** Locks & verifies `FULL_NAME`, `DATE_OF_BIRTH`, and `GENDER` atomically with `Student.identityVerified = true`, `isLocked = true`, `allowChangeRequest = false`, and `AuditLog`.
+- **Errors:** `409 SESSION_ALREADY_COMPLETED` / `SESSION_ALREADY_PROCESSED`, `410 SESSION_EXPIRED`, `422` (`MOCK_IDENTITY_MISMATCH` / `IDENTITY_VERIFICATION_FAILED` ΓÇö persists `FAILED` status + `AuditLog`)
+
+### `POST /api/identity-verification/:sessionId/cancel`
+- **Auth:** Bearer token (`STUDENT` owner, `ADMIN`)
+- **Request Body (`application/json`, strict):** `{ "reason": "Optional reason (3-300 chars)" }`
+- **Success (`200`):** Marks `PENDING` session `CANCELLED` and writes `IDENTITY_VERIFICATION_CANCELLED` `AuditLog`.
+
+---
+
+## 7. Contact OTP Security & Operations Notes
+
+- **Fixed 6-digit OTP generation & storage:** Cryptographically random 6-digit codes preserving leading zeroes (`OTP_LENGTH=6` fixed policy across configuration, `crypto.randomInt`, and `/confirm` validation), stored exclusively as keyed HMAC-SHA256 digests (`OTP_HASH_SECRET`, strictly separate from `JWT_SECRET`) bound to `(userId, purpose, normalizedTarget)` and compared in constant time (`crypto.timingSafeEqual`). Plaintext OTPs are never returned by HTTP APIs, logged, or persisted.
+- **Expiration & attempt limits:** Default 5-minute TTL (`OTP_EXPIRY_SECONDS=300`) and max 5 verification attempts (`OTP_MAX_ATTEMPTS=5`) enforced inside row-locked PostgreSQL transactions (`SELECT ... FOR UPDATE`).
+- **Resend cooldown, distributed limits & proxy IP handling:** Default 60s cooldown (`OTP_RESEND_COOLDOWN_SECONDS=60`) and 5 sends/hour (`OTP_MAX_RESENDS=5`) per user+purpose and per target, plus per-IP throttling (`OTP_IP_RATE_LIMIT_MAX=30` per `OTP_IP_RATE_LIMIT_WINDOW_SECONDS=900`). Express derives `req.ip` safely using `TRUST_PROXY` (`false` default; `TRUST_PROXY=1` behind a single trusted reverse proxy; `true` and `*` rejected).
+- **Generic HTTP delivery adapters vs confirmed delivery:** `EMAIL_PROVIDER` / `SMS_PROVIDER` (`DISABLED`, `MOCK_EMAIL_PROVIDER` / `MOCK_SMS_PROVIDER` dev+test only, or `HTTP_EMAIL_PROVIDER` / `HTTP_SMS_PROVIDER` generic HTTPS JSON adapters) record gateway acceptance (`providerAcceptedAt`, `providerAcceptanceStatus: "GATEWAY_ACCEPTED"`, `providerMessageId`, `recipientDeliveryConfirmed: false`) distinct from `deliveredAt`. `/confirm` requires prior provider acceptance.
+- **Bounded cleanup:** Run `npm run otp:cleanup` (`backend/scripts/cleanup-otp.js`) via scheduled cron (never on server startup/per request).
+
+---
+
+## 8. Companies & Placement Statistics
+
+*(Legacy summary routes returning raw JSON without `{ success, data }` envelope.)*
+
+- **`GET /api/companies`** (`Public`) ΓÇö Returns JSON array of companies with nested `drives`.
+- **`GET /api/companies/:id`** (`Public`) ΓÇö Returns single company object with nested `drives`, or `404` `{ "message": "Company not found" }`.
+- **`GET /api/placements/stats`** (`Public`) ΓÇö Returns JSON `{ totalStudents, placedStudents, placementPercentage, totalCompanies, highestPackage, averagePackage }`.
+
+---
+
+## 9. Recommended Frontend Request Sequences
+
+### A. Student Login, Profile & Change Request Flow
+1. `POST /api/auth/login` -> store `accessToken`; inspect `data.user.role` and route Student vs FPC view.
+2. `GET /api/students/me` -> render basic profile values along with per-field badges (`fields.<FIELD>.isVerified`, `isLocked`, `verificationSource`, `displayIndicator`) and build editable vs locked UI controls (`editableByStudent`, `canRequestChange`, `allowedChangeRequestFields`).
+3. `GET /api/identity-verification/status` -> render "Start Verification" button if `canStartVerification === true` or verified/locked badge if `isVerified === true`.
+4. **Contact Edit & Verification:**
+   - `PATCH /api/students/me/profile` (`{ phoneNumber }` or `{ personalEmail }`) -> refreshes profile showing `isVerified: false`.
+   - `POST /api/students/me/verification/request` (`{ fieldName }`) -> display countdown from `resendAvailableAt` & `expiresAt`.
+   - Prompt user for 6-digit OTP -> `POST /api/students/me/verification/confirm` (`{ fieldName, otp }`) -> updates field to `isVerified: true, isLocked: false`.
+5. **Profile Photo:** `POST /api/students/me/photo` (`multipart/form-data`, `photo`).
+6. **Profile Change Request:** Check `allowedChangeRequestFields` (`FULL_NAME`, `DATE_OF_BIRTH`, `GENDER`); for `FULL_NAME` require file attachment (`supportingDocument`) -> `POST /api/profile-requests` -> poll/list via `GET /api/profile-requests/me`.
+7. **Education & Documents:** `GET /api/students/me/education` -> upload marksheets via `POST /api/students/me/education/:educationId/documents` -> fetch protected PDFs with `Authorization: Bearer <token>` against `fileUrl`.
+
+### B. FPC Coordinator Review & Verification Flow
+1. `POST /api/auth/login` (same endpoint, FPC credentials) -> inspect `data.user.role === "FPC"` & `collegeId`.
+2. `GET /api/students?page=1&limit=20` -> browse students within FPC's college.
+3. `GET /api/students/:id` -> inspect complete student profile, education records, documents, and recent change requests.
+4. `GET /api/profile-requests?status=PENDING` -> review queue scoped to FPC's college; fetch attached `supportingDocumentUrl` with Bearer token if present.
+5. `PATCH /api/profile-requests/:id/review` (`{ status: "APPROVED" | "REJECTED", reviewRemarks }`) -> handle `409 STALE_CHANGE_REQUEST` or `409 REQUEST_ALREADY_REVIEWED` gracefully by refreshing queue/profile.
+6. `PATCH /api/students/:id/education/:educationId/verify` or `PATCH /api/students/:id/documents/:documentId/verify` -> verify/reject education or documents.
+7. `PATCH /api/students/:id/restricted` or `PATCH /api/students/:id/field-policy` -> make audited restricted edits or adjust field policy flags, then inspect `GET /api/students/:id/audit-logs`.
+
+---
+
+# Existing Education, Semester Results and Document API Contract
+
+## 6. Education Profile (Module 4)
+
+### Base URL: `/api/education`
+
+Supports qualifications such as `CURRENT`, `CLASS_12`, `CLASS_10`, `DIPLOMA`, `POST_GRADUATION`, and `OTHER`.
+
+### POST `/education`
+Creates an education profile record.
 
 Request body:
-
 ```json
 {
-  "email": "student@example.com",
-  "password": "demo123",
-  "usn": "1CM24CS099",
-  "name": "Demo Student",
-  "branch": "CSE",
-  "batch": 2028,
-  "cgpa": 8.0
+  "studentId": "student-uuid",
+  "institutionName": "CMR Institute of Technology, Bangalore",
+  "boardOrUniversity": "VTU",
+  "degreeOrProgram": "B.E.",
+  "department": "Department of Engineering",
+  "branch": "Information Science and Engineering",
+  "educationType": "CURRENT",
+  "studyMode": "Full Time",
+  "startYear": 2023,
+  "endYear": 2027,
+  "cgpa": 8.83,
+  "percentage": 88.3,
+  "verificationStatus": "VERIFIED",
+  "lockStatus": "LOCKED",
+  "institutionalRollNo": "1CR23IS058",
+  "currentSemester": "7th",
+  "passoutBatch": 2027
 }
 ```
 
-### PUT `/students/:id`
+### GET `/education`
+Returns all education records. Optional query parameters: `studentId`, `educationType`, `verificationStatus`, `lockStatus`.
 
-Updates student information.
+### GET `/education/:id`
+Returns single education record with nested semester results and attached documents.
 
-Example request body:
+### GET `/education/student/:studentId`
+Returns all education records for a student sorted chronologically.
 
-```json
-{
-  "name": "Updated Student",
-  "cgpa": 8.5
-}
-```
-
-### DELETE `/students/:id`
-
-Deletes a student by ID.
-
-## 3. Companies
-
-### GET `/companies`
-
-Returns companies along with their placement drives.
-
-### GET `/companies/:id`
-
-Returns one company and its placement drives.
-
-## 4. Placement Statistics
-
-### GET `/placements/stats`
-
-Returns basic placement statistics.
+### GET `/education/student/:studentId/gaps`
+Calculates and returns system-calculated education gaps between qualifications (e.g. gap between Class 12 and B.E.).
 
 Example response:
-
 ```json
 {
-  "totalStudents": 3,
-  "placedStudents": 1,
-  "placementPercentage": 33.33,
-  "totalCompanies": 2,
-  "highestPackage": 25,
-  "averagePackage": 25
+  "studentId": "student-uuid",
+  "totalGaps": 1,
+  "gaps": [
+    {
+      "gapYears": "1 Years Gap",
+      "gapYearsCount": 1,
+      "gapBetween": "12th at NARAYANA PU COLLEGE and B.E. (Information Science and Engineering at CMR Institute of Technology, Bangalore)",
+      "reason": "Calculated by System",
+      "verificationStatus": "VERIFIED",
+      "lockStatus": "LOCKED"
+    }
+  ]
 }
 ```
 
-Values depend on the database contents.
+### PUT `/education/:id`
+Updates education profile fields (blocked if record is locked).
 
-## 5. Database Test
+### DELETE `/education/:id`
+Deletes education record (blocked if record is locked).
 
-### GET `/db-test`
+### PATCH `/education/:id/verify`
+Updates verification status (`VERIFIED`, `PENDING`, `REJECTED`).
 
-Checks the database connection.
+### PATCH `/education/:id/lock`
+Locks or unlocks the record (`LOCKED`, `UNLOCKED`).
+
+---
+
+## 7. Semester Results (Module 5)
+
+### Base URL: `/api/semester-results`
+
+Stores semester-wise performance for degree courses without altering the database schema for new semesters.
+
+### POST `/semester-results`
+Creates or upserts a single semester score.
+
+Request body:
+```json
+{
+  "educationId": "education-uuid",
+  "semester": 1,
+  "cgpa": 8.55,
+  "sgpa": 8.55,
+  "ongoingBacklogs": 0,
+  "totalBacklogs": 0
+}
+```
+
+### POST `/semester-results/bulk`
+Bulk upserts multiple semester results at once.
+
+Request body:
+```json
+{
+  "educationId": "education-uuid",
+  "results": [
+    { "semester": 1, "cgpa": 8.55, "sgpa": 8.55, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+    { "semester": 2, "cgpa": 8.68, "sgpa": 8.80, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+    { "semester": 3, "cgpa": 8.84, "sgpa": 9.14, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+    { "semester": 4, "cgpa": 8.83, "sgpa": 8.84, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+    { "semester": 5, "cgpa": 8.83, "sgpa": 8.82, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+    { "semester": 6, "cgpa": 8.83, "sgpa": 8.83, "ongoingBacklogs": 0, "totalBacklogs": 0 }
+  ]
+}
+```
+
+### GET `/semester-results/education/:educationId`
+Returns all semester records for a given course sorted by semester ascending, including attached documents.
+
+### GET `/semester-results/:id`
+Returns a single semester result.
+
+### PUT `/semester-results/:id`
+Updates a semester result.
+
+### DELETE `/semester-results/:id`
+Deletes a semester result.
+
+---
+
+## 8. Document Management (Module 6)
+
+### Base URL: `/api/documents`
+
+Stores document metadata in PostgreSQL; binary files reside in file storage (no PDFs/images directly inside PostgreSQL).
+
+Supported document types:
+- `CLASS_10_MARKSHEET`
+- `CLASS_12_MARKSHEET`
+- `CURRENT_DEGREE_MARKSHEET`
+- `SEMESTER_MARKSHEET`
+- `CERTIFICATE`
+- `OTHER`
+
+### POST `/documents`
+Creates metadata for an uploaded document.
+
+Request body:
+```json
+{
+  "education_id": "education-uuid",
+  "semester_result_id": "semester-uuid",
+  "document_type": "CLASS_10_MARKSHEET",
+  "file_name": "10TH MARKS CARD_co....pdf",
+  "file_url": "https://storage.example.com/documents/10th_marks.pdf",
+  "uploaded_by": "Rahul Sharma",
+  "file_size": 312000,
+  "mime_type": "application/pdf"
+}
+```
+
+### GET `/documents`
+Returns all documents. Query parameters: `educationId`, `semesterResultId`, `studentId`, `documentType`.
+
+### GET `/documents/:id`
+Returns document metadata by ID.
+
+### GET `/documents/education/:educationId`
+Returns all documents attached to an education record.
+
+### GET `/documents/semester/:semesterResultId`
+Returns all documents attached to a semester result.
+
+### PUT `/documents/:id`
+Updates document metadata.
+
+### DELETE `/documents/:id`
+Deletes document metadata.
+
+---
 
 ## Notes
 

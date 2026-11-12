@@ -3,13 +3,19 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
+
+// ==========================================
+// ENUMS
+// ==========================================
 
 enum Role {
   STUDENT
   ADMIN
+  FPC
 }
 
 enum ApplicationStatus {
@@ -20,54 +26,547 @@ enum ApplicationStatus {
   WITHDRAWN
 }
 
-model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  role      Role     @default(STUDENT)
-  student   Student?
-  createdAt DateTime @default(now())
+enum EducationType {
+  CLASS_10
+  CLASS_12
+  UNDERGRADUATE
+  POSTGRADUATE
+  DIPLOMA
 }
+
+enum EducationStatus {
+  PURSUING
+  COMPLETED
+  DISCONTINUED
+}
+
+enum DocumentType {
+  CLASS_10_MARKSHEET
+  CLASS_12_MARKSHEET
+  SEMESTER_MARKSHEET
+  DEGREE_CERTIFICATE
+  OTHER
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ProfileField {
+  FULL_NAME
+  DATE_OF_BIRTH
+  GENDER
+  COLLEGE
+  PHONE_NUMBER
+  PRIMARY_EMAIL
+  PERSONAL_EMAIL
+  PROFILE_PHOTO
+}
+
+enum VerificationSource {
+  NONE
+  COLLEGE_POLICY
+  FPC_VERIFIED
+  EMAIL_OTP
+  PHONE_OTP
+  DOCUMENT_VERIFIED
+  EXTERNAL_SYNC
+  MOCK_PROVIDER
+}
+
+enum IdentityVerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+enum OtpPurpose {
+  PHONE_VERIFICATION
+  PERSONAL_EMAIL_VERIFICATION
+}
+
+enum OtpChallengeStatus {
+  PENDING
+  CONSUMED
+  EXPIRED
+  MAX_ATTEMPTS_EXCEEDED
+  SUPERSEDED
+  DELIVERY_FAILED
+  REVOKED
+}
+
+enum OtpDeliveryChannel {
+  SMS
+  EMAIL
+}
+
+enum AuditAction {
+  FPC_RESTRICTED_EDIT
+  CHANGE_REQUEST_APPROVED
+  CHANGE_REQUEST_REJECTED
+  FIELD_POLICY_UPDATED
+  EDUCATION_VERIFIED
+  EDUCATION_REJECTED
+  DOCUMENT_VERIFIED
+  DOCUMENT_REJECTED
+  IDENTITY_VERIFICATION_STARTED
+  IDENTITY_VERIFICATION_COMPLETED
+  IDENTITY_VERIFICATION_FAILED
+  IDENTITY_VERIFICATION_CANCELLED
+  IDENTITY_VERIFICATION_EXPIRED
+  OTP_REQUESTED
+  OTP_PROVIDER_ACCEPTED
+  OTP_DELIVERY_SUCCEEDED
+  OTP_DELIVERY_FAILED
+  OTP_RESEND_REJECTED
+  OTP_INVALID_ATTEMPT
+  OTP_EXPIRED
+  OTP_ATTEMPT_LIMIT_EXCEEDED
+  OTP_REPLAY_REJECTED
+  OTP_RATE_LIMITED
+  CONTACT_VERIFIED
+}
+
+// ==========================================
+// COLLEGE
+// ==========================================
+
+model College {
+  id        String   @id @default(uuid())
+  name      String
+  code      String   @unique
+  city      String?
+  state     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+  students Student[]
+}
+
+// ==========================================
+// USER - AUTHENTICATION
+// ==========================================
+
+model User {
+  id           String  @id @default(uuid())
+  email        String  @unique
+  password     String
+  passwordHash String?
+  role         Role    @default(STUDENT)
+  isActive     Boolean @default(true)
+
+  collegeId String?
+  college   College? @relation(fields: [collegeId], references: [id])
+
+  student Student?
+
+  reviewedProfileRequests       ProfileChangeRequest[]         @relation("ProfileRequestReviewer")
+  uploadedDocuments             EducationDocument[]            @relation("DocumentUploader")
+  verifiedFieldStatuses         ProfileFieldStatus[]           @relation("FieldStatusVerifier")
+  verifiedEducations            Education[]                    @relation("EducationVerifier")
+  verifiedDocuments             EducationDocument[]            @relation("DocumentVerifier")
+  auditLogs                     AuditLog[]                     @relation("AuditActor")
+  identityVerificationSessions  IdentityVerificationSession[]  @relation("IdentityVerificationInitiator")
+  contactVerificationChallenges ContactVerificationChallenge[] @relation("UserContactOtpChallenges")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([collegeId, role])
+}
+
+// ==========================================
+// STUDENT - BASIC DETAILS
+// ==========================================
 
 model Student {
-  id           String        @id @default(uuid())
-  userId       String        @unique
-  usn          String        @unique
-  name         String
-  branch       String
-  batch        Int
-  cgpa         Float
-  user         User          @relation(fields: [userId], references: [id])
-  applications Application[]
+  id     String @id @default(uuid())
+  userId String @unique
+  usn    String @unique
+
+  name   String
+  branch String
+  batch  Int
+  cgpa   Float
+
+  collegeId  String?
+  department String  @default("ISE")
+
+  dateOfBirth     DateTime? @db.Date
+  gender          String?
+  profileImageUrl String?
+
+  phoneNumber   String?
+  personalEmail String? @unique
+
+  admissionYear   Int?
+  currentSemester Int?
+
+  identityVerified Boolean @default(false)
+
+  user    User     @relation(fields: [userId], references: [id])
+  college College? @relation(fields: [collegeId], references: [id])
+
+  fieldStatuses                 ProfileFieldStatus[]
+  educationRecords              Education[]
+  profileChangeRequests         ProfileChangeRequest[]
+  applications                  Application[]
+  auditLogs                     AuditLog[]
+  identityVerificationSessions  IdentityVerificationSession[]
+  contactVerificationChallenges ContactVerificationChallenge[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([collegeId])
+  @@index([department, batch])
 }
+
+// ==========================================
+// PROFILE FIELD VERIFICATION & LOCK METADATA
+// ==========================================
+
+model ProfileFieldStatus {
+  id                 String             @id @default(uuid())
+  studentId          String
+  fieldName          ProfileField
+  isVerified         Boolean            @default(false)
+  isLocked           Boolean            @default(false)
+  verificationSource VerificationSource @default(NONE)
+  allowChangeRequest Boolean            @default(true)
+  verifiedAt         DateTime?
+  verifiedById       String?
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  verifiedBy User?   @relation("FieldStatusVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, fieldName])
+  @@index([studentId])
+}
+
+// ==========================================
+// EDUCATION DETAILS
+// ==========================================
+
+model Education {
+  id        String @id @default(uuid())
+  studentId String
+
+  type   EducationType
+  status EducationStatus @default(COMPLETED)
+
+  institutionName   String
+  boardOrUniversity String?
+
+  degree     String?
+  department String?
+  branch     String?
+
+  educationMode String?
+
+  startYear Int?
+  endYear   Int?
+
+  rollNumber String?
+
+  percentage    Float?
+  cgpa          Float?
+  marksObtained Float?
+  maximumMarks  Float?
+
+  currentSemester Int?
+
+  verificationStatus  VerificationStatus @default(PENDING)
+  verifiedById        String?
+  verifiedAt          DateTime?
+  verificationRemarks String?
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  verifiedBy User?   @relation("EducationVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  semesterResults SemesterResult[]
+  documents       EducationDocument[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, type])
+  @@index([studentId])
+  @@index([studentId, verificationStatus])
+}
+
+// ==========================================
+// SEMESTER RESULTS
+// ==========================================
+
+model SemesterResult {
+  id          String @id @default(uuid())
+  educationId String
+
+  semesterNumber Int
+
+  sgpa Float?
+  cgpa Float?
+
+  ongoingBacklogs Int @default(0)
+  totalBacklogs   Int @default(0)
+
+  education Education @relation(fields: [educationId], references: [id], onDelete: Cascade)
+
+  documents EducationDocument[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([educationId, semesterNumber])
+}
+
+// ==========================================
+// EDUCATION DOCUMENTS
+// ==========================================
+
+model EducationDocument {
+  id String @id @default(uuid())
+
+  educationId      String
+  semesterResultId String?
+
+  type DocumentType
+
+  fileName   String
+  storageKey String  @unique
+  fileUrl    String?
+  mimeType   String
+  sizeBytes  Int
+
+  verificationStatus  VerificationStatus @default(PENDING)
+  verifiedById        String?
+  verifiedAt          DateTime?
+  verificationRemarks String?
+
+  uploadedById String?
+
+  education      Education       @relation(fields: [educationId], references: [id], onDelete: Cascade)
+  semesterResult SemesterResult? @relation(fields: [semesterResultId], references: [id], onDelete: SetNull)
+  uploadedBy     User?           @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  verifiedBy     User?           @relation("DocumentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([educationId])
+  @@index([semesterResultId])
+  @@index([uploadedById])
+  @@index([verificationStatus])
+}
+
+// ==========================================
+// PROFILE CHANGE REQUESTS
+// ==========================================
+
+model ProfileChangeRequest {
+  id String @id @default(uuid())
+
+  studentId String
+
+  fieldName      ProfileField
+  oldValue       String?
+  requestedValue String
+  reason         String
+
+  supportingDocumentName      String?
+  supportingDocumentKey       String?
+  supportingDocumentUrl       String?
+  supportingDocumentMimeType  String?
+  supportingDocumentSizeBytes Int?
+
+  status ChangeRequestStatus @default(PENDING)
+
+  reviewedById  String?
+  reviewRemarks String?
+  reviewedAt    DateTime?
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  reviewedBy User?   @relation("ProfileRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId, status])
+  @@index([studentId, fieldName, status])
+  @@index([status, createdAt])
+}
+
+// ==========================================
+// IDENTITY VERIFICATION SESSIONS
+// ==========================================
+
+// Note: Migration also enforces PostgreSQL partial unique index
+// ("IdentityVerificationSession_one_pending_per_student_idx") on ("studentId") WHERE status = 'PENDING'.
+model IdentityVerificationSession {
+  id                    String                     @id @default(uuid())
+  studentId             String
+  initiatedByUserId     String
+  provider              String
+  status                IdentityVerificationStatus @default(PENDING)
+  providerTransactionId String?
+  failureCode           String?
+  failureReason         String?
+  metadata              Json?
+  expiresAt             DateTime
+  completedAt           DateTime?
+
+  student     Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  initiatedBy User    @relation("IdentityVerificationInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, providerTransactionId])
+  @@index([studentId, status, createdAt])
+  @@index([expiresAt, status])
+}
+
+// ==========================================
+// CONTACT VERIFICATION OTP CHALLENGES & DISTRIBUTED RATE LIMITING
+// ==========================================
+
+// Note: Migration also enforces PostgreSQL partial unique index
+// ("ContactVerificationChallenge_one_pending_per_user_purpose_idx") on ("userId", "purpose") WHERE status = 'PENDING'.
+model ContactVerificationChallenge {
+  id                       String             @id @default(uuid())
+  userId                   String
+  studentId                String
+  purpose                  OtpPurpose
+  channel                  OtpDeliveryChannel
+  target                   String
+  otpHash                  String
+  status                   OtpChallengeStatus @default(PENDING)
+  expiresAt                DateTime
+  attempts                 Int                @default(0)
+  maxAttempts              Int                @default(5)
+  resendCount              Int                @default(0)
+  lastSentAt               DateTime?
+  deliveryProvider         String?
+  providerAcceptedAt       DateTime?
+  providerAcceptanceStatus String?
+  providerMessageId        String?
+  // Note: deliveredAt stays NULL for generic HTTP gateway acceptance and is set only
+  // when recipient delivery is explicitly confirmed or simulated in dev/test mock mode.
+  deliveredAt              DateTime?
+  verifiedAt               DateTime?
+  consumedAt               DateTime?
+  revokedReason            String?
+
+  user    User    @relation("UserContactOtpChallenges", fields: [userId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, purpose, status, createdAt])
+  @@index([userId, purpose, target, status, createdAt])
+  @@index([studentId, purpose, status, createdAt])
+  @@index([expiresAt, status])
+}
+
+model OtpRateLimitBucket {
+  key         String   @id
+  count       Int      @default(0)
+  windowStart DateTime
+  expiresAt   DateTime
+  updatedAt   DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+// ==========================================
+// AUDIT LOGS
+// ==========================================
+
+model AuditLog {
+  id              String      @id @default(uuid())
+  actorId         String
+  actorRole       Role
+  targetStudentId String?
+  entityType      String
+  entityId        String
+  action          AuditAction
+  fieldName       String?
+  oldValue        String?
+  newValue        String?
+  reason          String?
+  metadata        Json?
+  ipAddress       String?
+
+  actor         User     @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  targetStudent Student? @relation(fields: [targetStudentId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([targetStudentId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+}
+
+// ==========================================
+// COMPANY
+// ==========================================
 
 model Company {
-  id      String          @id @default(uuid())
-  name    String
-  website String?
+  id       String  @id @default(uuid())
+  name     String
+  website  String?
   location String?
-  drives  PlacementDrive[]
+
+  drives PlacementDrive[]
 }
 
+// ==========================================
+// PLACEMENT DRIVE
+// ==========================================
+
 model PlacementDrive {
-  id        String        @id @default(uuid())
-  companyId String
-  title     String
+  id         String   @id @default(uuid())
+  companyId  String
+  title      String
   packageLPA Float
-  minCGPA   Float
-  deadline  DateTime
-  company   Company       @relation(fields: [companyId], references: [id])
+  minCGPA    Float
+  deadline   DateTime
+
+  company Company @relation(fields: [companyId], references: [id])
+
   applications Application[]
 }
 
+// ==========================================
+// APPLICATION
+// ==========================================
+
 model Application {
-  id        String            @id @default(uuid())
+  id        String @id @default(uuid())
   studentId String
   driveId   String
+
   status    ApplicationStatus @default(APPLIED)
   appliedAt DateTime          @default(now())
-  student   Student           @relation(fields: [studentId], references: [id])
-  drive     PlacementDrive    @relation(fields: [driveId], references: [id])
+
+  student Student        @relation(fields: [studentId], references: [id])
+  drive   PlacementDrive @relation(fields: [driveId], references: [id])
 
   @@unique([studentId, driveId])
 }
