@@ -96,7 +96,7 @@ exports.updateEducation = async (req, res) => {
       });
     }
 
-    const updated = await educationService.updateEducation(req.params.id, validation.data);
+    const updated = await educationService.updateEducation(req.params.id, validation.data, req.user);
     res.json(updated);
   } catch (error) {
     console.error("Error updating education record:", error);
@@ -147,8 +147,27 @@ exports.getEducationGaps = async (req, res) => {
  */
 exports.verifyEducation = async (req, res) => {
   try {
-    const status = normalizeVerificationStatus(req.body.status !== undefined ? req.body.status : req.body.verificationStatus);
-    const result = await educationService.updateVerificationStatus(req.params.id, status);
+    if (req.user && req.user.role === "STUDENT") {
+      return res.status(403).json({
+        message: "Forbidden: Students are not authorized to verify education records"
+      });
+    }
+
+    const raw = req.body.status !== undefined ? req.body.status : req.body.verificationStatus;
+    if (raw === undefined || raw === null || raw === "") {
+      return res.status(400).json({
+        message: "Verification status is required"
+      });
+    }
+
+    const status = normalizeVerificationStatus(raw);
+    if (!status) {
+      return res.status(400).json({
+        message: "verificationStatus must be one of: PENDING, VERIFIED, REJECTED"
+      });
+    }
+
+    const result = await educationService.updateVerificationStatus(req.params.id, status, req.user);
     res.json({
       message: `Education status updated to ${status}`,
       education: result
@@ -167,8 +186,27 @@ exports.verifyEducation = async (req, res) => {
  */
 exports.lockEducation = async (req, res) => {
   try {
-    const status = normalizeLockStatus(req.body.status !== undefined ? req.body.status : req.body.lockStatus);
-    const result = await educationService.updateLockStatus(req.params.id, status);
+    if (req.user && req.user.role === "STUDENT") {
+      return res.status(403).json({
+        message: "Forbidden: Students are not authorized to lock/unlock education records"
+      });
+    }
+
+    const raw = req.body.status !== undefined ? req.body.status : req.body.lockStatus;
+    if (raw === undefined || raw === null || raw === "") {
+      return res.status(400).json({
+        message: "Lock status is required"
+      });
+    }
+
+    const status = normalizeLockStatus(raw);
+    if (!status) {
+      return res.status(400).json({
+        message: "lockStatus must be one of: LOCKED, UNLOCKED"
+      });
+    }
+
+    const result = await educationService.updateLockStatus(req.params.id, status, req.user);
     res.json({
       message: `Education lock status updated to ${status}`,
       education: result

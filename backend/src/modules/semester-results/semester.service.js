@@ -2,6 +2,44 @@ const prisma = require("../../config/prisma");
 
 class SemesterService {
   /**
+   * Synchronizes parent education record's CGPA and percentage based on latest semester result.
+   * If all semester results are deleted, resets CGPA and percentage to null.
+   * Percentage formula: percentage = Number((cgpa * 10).toFixed(2))
+   */
+  async syncParentEducationCgpa(educationId, tx = prisma) {
+    const semesters = await tx.semesterResult.findMany({
+      where: { educationId },
+      orderBy: { semester: "desc" }
+    });
+
+    if (!semesters || semesters.length === 0) {
+      await tx.education.update({
+        where: { id: educationId },
+        data: {
+          cgpa: null,
+          percentage: null
+        }
+      });
+      return { cgpa: null, percentage: null };
+    }
+
+    // Sort by semester descending to get the latest semester
+    const latest = semesters[0];
+    const newCgpa = latest.cgpa !== null && latest.cgpa !== undefined ? Number(latest.cgpa) : null;
+    const newPercentage = newCgpa !== null ? Number((newCgpa * 10).toFixed(2)) : null;
+
+    await tx.education.update({
+      where: { id: educationId },
+      data: {
+        cgpa: newCgpa,
+        percentage: newPercentage
+      }
+    });
+
+    return { cgpa: newCgpa, percentage: newPercentage };
+  }
+
+  /**
    * Create or upsert a single semester result
    */
   async createSemesterResult(data) {
@@ -22,7 +60,7 @@ class SemesterService {
       throw error;
     }
 
-    return await prisma.semesterResult.upsert({
+    const result = await prisma.semesterResult.upsert({
       where: {
         educationId_semester: {
           educationId: data.educationId,
@@ -47,10 +85,14 @@ class SemesterService {
         documents: true
       }
     });
+
+    await this.syncParentEducationCgpa(data.educationId);
+    return result;
   }
 
   /**
    * Bulk create or update semester results for an education record
+   * Executes within a database transaction ($transaction)
    */
   async bulkCreateOrUpdateSemesterResults(educationId, items) {
     const education = await prisma.education.findUnique({
@@ -69,47 +111,41 @@ class SemesterService {
       throw error;
     }
 
-    const operations = items.map((item) =>
-      prisma.semesterResult.upsert({
-        where: {
-          educationId_semester: {
+    // Execute the batch upsert and CGPA sync within a transaction
+    const results = await prisma.$transaction(async (tx) => {
+      const upserted = [];
+      for (const item of items) {
+        const res = await tx.semesterResult.upsert({
+          where: {
+            educationId_semester: {
+              educationId,
+              semester: item.semester
+            }
+          },
+          update: {
+            sgpa: item.sgpa,
+            cgpa: item.cgpa,
+            ongoingBacklogs: item.ongoingBacklogs,
+            totalBacklogs: item.totalBacklogs
+          },
+          create: {
             educationId,
-            semester: item.semester
+            semester: item.semester,
+            sgpa: item.sgpa,
+            cgpa: item.cgpa,
+            ongoingBacklogs: item.ongoingBacklogs,
+            totalBacklogs: item.totalBacklogs
+          },
+          include: {
+            documents: true
           }
-        },
-        update: {
-          sgpa: item.sgpa,
-          cgpa: item.cgpa,
-          ongoingBacklogs: item.ongoingBacklogs,
-          totalBacklogs: item.totalBacklogs
-        },
-        create: {
-          educationId,
-          semester: item.semester,
-          sgpa: item.sgpa,
-          cgpa: item.cgpa,
-          ongoingBacklogs: item.ongoingBacklogs,
-          totalBacklogs: item.totalBacklogs
-        },
-        include: {
-          documents: true
-        }
-      })
-    );
+        });
+        upserted.push(res);
+      }
 
-    const results = await prisma.$transaction(operations);
-
-    // Update parent education's CGPA to latest semester's CGPA if applicable
-    const sorted = [...results].sort((a, b) => b.semester - a.semester);
-    if (sorted.length > 0 && sorted[0].cgpa !== undefined) {
-      await prisma.education.update({
-        where: { id: educationId },
-        data: {
-          cgpa: sorted[0].cgpa,
-          percentage: Number((sorted[0].cgpa * 10).toFixed(2))
-        }
-      });
-    }
+      await this.syncParentEducationCgpa(educationId, tx);
+      return upserted;
+    });
 
     return results;
   }
@@ -142,6 +178,7 @@ class SemesterService {
 
   /**
    * Update a semester result
+   * Preserves omitted backlogs and recalculates parent education CGPA
    */
   async updateSemesterResult(id, data) {
     const existing = await prisma.semesterResult.findUnique({
@@ -168,17 +205,25 @@ class SemesterService {
     if (data.ongoingBacklogs !== undefined) updatePayload.ongoingBacklogs = data.ongoingBacklogs;
     if (data.totalBacklogs !== undefined) updatePayload.totalBacklogs = data.totalBacklogs;
 
-    return await prisma.semesterResult.update({
+    const updated = await prisma.semesterResult.update({
       where: { id },
       data: updatePayload,
       include: {
         documents: true
       }
     });
+
+    const targetEducationId = existing.educationId || (existing.education && existing.education.id);
+    if (targetEducationId) {
+      await this.syncParentEducationCgpa(targetEducationId);
+    }
+
+    return updated;
   }
 
   /**
    * Delete a semester result
+   * Recalculates parent education CGPA, resetting to null if empty
    */
   async deleteSemesterResult(id) {
     const existing = await prisma.semesterResult.findUnique({
@@ -198,11 +243,18 @@ class SemesterService {
       throw error;
     }
 
-    return await prisma.semesterResult.delete({
+    const targetEducationId = existing.educationId || (existing.education && existing.education.id);
+
+    const deleted = await prisma.semesterResult.delete({
       where: { id }
     });
+
+    if (targetEducationId) {
+      await this.syncParentEducationCgpa(targetEducationId);
+    }
+
+    return deleted;
   }
 }
 
 module.exports = new SemesterService();
-

@@ -729,16 +729,25 @@ Example response:
 ```
 
 ### PUT `/education/:id`
-Updates education profile fields (blocked if record is locked).
+Updates education profile fields partially.
+- **Partial Update Behavior:** Only normalizes fields explicitly supplied in the request. Omitted fields (e.g. `verificationStatus`, `lockStatus`, `studyMode`) are preserved and not reset to defaults.
+- **Access Control:** Blocked (`403 Forbidden`) if record is currently `LOCKED` (unless unlocking). Blocked (`403 Forbidden`) if actor is a `STUDENT` attempting to update `verificationStatus` or `lockStatus`.
+- **Validation:** Returns `400 Bad Request` if invalid `verificationStatus` (must be `PENDING`, `VERIFIED`, `REJECTED`) or invalid `lockStatus` (must be `LOCKED`, `UNLOCKED`) is provided.
+- **Errors:** `400 Validation Error`, `403 Forbidden`, `404 Not Found`.
 
 ### DELETE `/education/:id`
-Deletes education record (blocked if record is locked).
+Deletes education record.
+- **Errors:** `403 Forbidden` if record is `LOCKED`, `404 Not Found` if record does not exist.
 
 ### PATCH `/education/:id/verify`
 Updates verification status (`VERIFIED`, `PENDING`, `REJECTED`).
+- **Authorization:** Restricted to `ADMIN` and `FPC` roles. Returns `403 Forbidden` if invoked by a `STUDENT`.
+- **Validation:** Requires valid status (`VERIFIED`, `PENDING`, `REJECTED`). Returns `400 Bad Request` for invalid statuses (never silently defaulted).
 
 ### PATCH `/education/:id/lock`
 Locks or unlocks the record (`LOCKED`, `UNLOCKED`).
+- **Authorization:** Restricted to `ADMIN` and `FPC` roles. Returns `403 Forbidden` if invoked by a `STUDENT`.
+- **Validation:** Requires valid status (`LOCKED`, `UNLOCKED`). Returns `400 Bad Request` for invalid statuses (never silently defaulted).
 
 ---
 
@@ -747,9 +756,12 @@ Locks or unlocks the record (`LOCKED`, `UNLOCKED`).
 ### Base URL: `/api/semester-results`
 
 Stores semester-wise performance for degree courses without altering the database schema for new semesters.
+Automatically synchronizes the parent education record's CGPA and percentage (`percentage = Number((cgpa * 10).toFixed(2))`) based on the latest semester result. If all semester results are deleted, resets parent CGPA and percentage to `null`.
 
 ### POST `/semester-results`
 Creates or upserts a single semester score.
+- **Defaults:** Automatically defaults `ongoingBacklogs` to `0` and `totalBacklogs` to `0` when omitted.
+- **Parent Sync:** Automatically recomputes parent education record's CGPA and percentage.
 
 Request body:
 ```json
@@ -764,7 +776,15 @@ Request body:
 ```
 
 ### POST `/semester-results/bulk`
-Bulk upserts multiple semester results at once.
+Bulk upserts multiple semester results at once atomically in a database transaction (`$transaction`).
+- **Validation Rules:**
+  - Conflicting `educationId` within rows or differing from top-level `educationId` is rejected with `400 Bad Request`.
+  - Duplicate semester numbers within the same bulk request are rejected with `400 Bad Request`.
+  - Semester numbers must be integers between 1 and 12.
+  - SGPA and CGPA must be numbers between 0.0 and 10.0.
+  - Parent education record must exist; returns `404 Not Found` if missing.
+  - Returns `403 Forbidden` if parent education record is `LOCKED`.
+- **Parent Sync:** Synchronizes parent education CGPA to the latest semester result atomically inside the transaction.
 
 Request body:
 ```json
@@ -788,10 +808,15 @@ Returns all semester records for a given course sorted by semester ascending, in
 Returns a single semester result.
 
 ### PUT `/semester-results/:id`
-Updates a semester result.
+Partially updates a semester result.
+- **Partial Update Semantics:** Only updates fields provided in the request body. Does NOT reset omitted `ongoingBacklogs` or `totalBacklogs` to 0.
+- **Parent Sync:** Automatically recalculates parent education CGPA and percentage (`cgpa * 10`).
+- **Errors:** `400 Bad Request`, `403 Forbidden` (if parent education is locked), `404 Not Found`.
 
 ### DELETE `/semester-results/:id`
 Deletes a semester result.
+- **Parent Sync:** Automatically recalculates parent education CGPA to latest remaining semester. If all semesters are deleted, safely resets parent education CGPA and percentage to `null`.
+- **Errors:** `403 Forbidden` (if parent education is locked), `404 Not Found`.
 
 ---
 
@@ -799,7 +824,7 @@ Deletes a semester result.
 
 ### Base URL: `/api/documents`
 
-Stores document metadata in PostgreSQL; binary files reside in file storage (no PDFs/images directly inside PostgreSQL).
+Stores document metadata in PostgreSQL; binary files reside in file storage (direct binary payloads or large base64 data URLs in PostgreSQL are rejected).
 
 Supported document types:
 - `CLASS_10_MARKSHEET`
@@ -829,6 +854,11 @@ Request body:
 ### GET `/documents`
 Returns all documents. Query parameters: `educationId`, `semesterResultId`, `studentId`, `documentType`.
 
+### GET `/documents/student/:studentId`
+Returns all documents attached to a specific student (registered before `/:id` route to prevent route parameter shadowing).
+- **Validation:** Verifies student exists in DB; returns `404 Not Found` if student does not exist.
+- Returns empty array `[]` if student exists but has uploaded no documents.
+
 ### GET `/documents/:id`
 Returns document metadata by ID.
 
@@ -839,10 +869,20 @@ Returns all documents attached to an education record.
 Returns all documents attached to a semester result.
 
 ### PUT `/documents/:id`
-Updates document metadata.
+Partially updates document metadata with relationship validation.
+- **Association Validation:**
+  - If `educationId` provided, validates education exists (`404 Not Found`).
+  - If `semesterResultId` provided, validates semester result exists (`404 Not Found`).
+  - If `studentId` provided, validates student exists (`404 Not Found`).
+  - Validates `semesterResultId` belongs to `educationId` (`400 Bad Request` on mismatch).
+  - Validates `educationId` and `semesterResultId` belong to `studentId` (`400 Bad Request` on mismatch).
+  - Preserves existing associations when omitted.
+- **Errors:** `400 Bad Request`, `404 Not Found`.
 
 ### DELETE `/documents/:id`
-Deletes document metadata.
+Deletes document metadata record from PostgreSQL database.
+- **Physical File Protection:** Only removes database metadata record. Does NOT delete the physical binary file from disk/object storage.
+- **Errors:** `404 Not Found`.
 
 ---
 

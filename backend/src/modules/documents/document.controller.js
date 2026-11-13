@@ -99,6 +99,22 @@ exports.getDocumentsBySemesterResult = async (req, res) => {
 };
 
 /**
+ * Get documents for a student
+ */
+exports.getDocumentsByStudent = async (req, res) => {
+  try {
+    const docs = await documentService.getDocumentsByStudent(req.params.studentId);
+    res.json(docs.map(formatDocumentResponse));
+  } catch (error) {
+    console.error("Error fetching student documents:", error);
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      message: error.message || "Error fetching student documents"
+    });
+  }
+};
+
+/**
  * Update document metadata
  */
 exports.updateDocument = async (req, res) => {

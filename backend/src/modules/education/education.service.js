@@ -113,7 +113,7 @@ class EducationService {
   /**
    * Update education record
    */
-  async updateEducation(id, data) {
+  async updateEducation(id, data, actor) {
     const existing = await prisma.education.findUnique({ where: { id } });
     if (!existing) {
       const error = new Error("Education record not found");
@@ -126,6 +126,15 @@ class EducationService {
       const error = new Error("Cannot modify education profile: Record is locked. Please unlock first.");
       error.statusCode = 403;
       throw error;
+    }
+
+    // Prevent unauthorized student updates to protected verification or lock fields
+    if (actor && actor.role === "STUDENT") {
+      if (data.verificationStatus !== undefined || data.lockStatus !== undefined) {
+        const error = new Error("Students are not authorized to modify verificationStatus or lockStatus");
+        error.statusCode = 403;
+        throw error;
+      }
     }
 
     const updatePayload = {};
@@ -192,9 +201,15 @@ class EducationService {
   }
 
   /**
-   * Update verification status (e.g. by admin)
+   * Update verification status (e.g. by admin/FPC)
    */
-  async updateVerificationStatus(id, status) {
+  async updateVerificationStatus(id, status, actor) {
+    if (actor && actor.role === "STUDENT") {
+      const error = new Error("Students are not authorized to modify verificationStatus");
+      error.statusCode = 403;
+      throw error;
+    }
+
     const existing = await prisma.education.findUnique({ where: { id } });
     if (!existing) {
       const error = new Error("Education record not found");
@@ -211,7 +226,13 @@ class EducationService {
   /**
    * Update lock status
    */
-  async updateLockStatus(id, status) {
+  async updateLockStatus(id, status, actor) {
+    if (actor && actor.role === "STUDENT") {
+      const error = new Error("Students are not authorized to modify lockStatus");
+      error.statusCode = 403;
+      throw error;
+    }
+
     const existing = await prisma.education.findUnique({ where: { id } });
     if (!existing) {
       const error = new Error("Education record not found");

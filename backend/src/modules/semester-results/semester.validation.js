@@ -1,7 +1,8 @@
 /**
- * Normalizes semester result input data supporting both camelCase and snake_case
+ * Normalizes semester result input data for CREATE (POST) operations.
+ * Defaults backlogs to 0 if omitted.
  */
-function normalizeSemesterInput(data = {}) {
+function normalizeSemesterCreateInput(data = {}) {
   return {
     educationId: data.educationId || data.education_id,
     semester: data.semester !== undefined ? Number(data.semester) : undefined,
@@ -13,11 +14,43 @@ function normalizeSemesterInput(data = {}) {
 }
 
 /**
- * Validates a single semester result payload
+ * Normalizes semester result input data for UPDATE (PUT) operations.
+ * ONLY normalizes fields that are explicitly provided.
+ * Does NOT default backlogs to 0 so existing DB values are preserved.
+ */
+function normalizeSemesterUpdateInput(data = {}) {
+  const normalized = {};
+
+  if (data.educationId !== undefined || data.education_id !== undefined) {
+    normalized.educationId = data.educationId || data.education_id;
+  }
+  if (data.semester !== undefined) {
+    normalized.semester = Number(data.semester);
+  }
+  if (data.sgpa !== undefined) {
+    normalized.sgpa = Number(data.sgpa);
+  }
+  if (data.cgpa !== undefined) {
+    normalized.cgpa = Number(data.cgpa);
+  }
+  if (data.ongoingBacklogs !== undefined || data.ongoing_backlogs !== undefined) {
+    const val = data.ongoingBacklogs !== undefined ? data.ongoingBacklogs : data.ongoing_backlogs;
+    normalized.ongoingBacklogs = val !== null ? Number(val) : 0;
+  }
+  if (data.totalBacklogs !== undefined || data.total_backlogs !== undefined) {
+    const val = data.totalBacklogs !== undefined ? data.totalBacklogs : data.total_backlogs;
+    normalized.totalBacklogs = val !== null ? Number(val) : 0;
+  }
+
+  return normalized;
+}
+
+/**
+ * Validates a single semester result payload for creation
  */
 function validateCreateSemesterResult(payload) {
   const errors = [];
-  const normalized = normalizeSemesterInput(payload);
+  const normalized = normalizeSemesterCreateInput(payload);
 
   if (!normalized.educationId) {
     errors.push("educationId is required");
@@ -61,7 +94,7 @@ function validateCreateSemesterResult(payload) {
  */
 function validateUpdateSemesterResult(payload) {
   const errors = [];
-  const normalized = normalizeSemesterInput(payload);
+  const normalized = normalizeSemesterUpdateInput(payload);
 
   if (normalized.semester !== undefined) {
     if (isNaN(normalized.semester) || !Number.isInteger(normalized.semester) || normalized.semester < 1 || normalized.semester > 12) {
@@ -102,27 +135,53 @@ function validateUpdateSemesterResult(payload) {
  */
 function validateBulkSemesterResults(payload) {
   const errors = [];
-  const educationId = payload.educationId || payload.education_id;
-  const list = Array.isArray(payload) ? payload : (payload.results || payload.semesters || []);
-
-  if (!educationId && (!Array.isArray(payload) || list.length === 0 || !list[0].educationId && !list[0].education_id)) {
-    errors.push("educationId is required");
-  }
+  let educationId = payload?.educationId || payload?.education_id;
+  const list = Array.isArray(payload) ? payload : (payload?.results || payload?.semesters || []);
 
   if (!Array.isArray(list) || list.length === 0) {
     errors.push("At least one semester result must be provided in 'results' or as an array");
     return { isValid: false, errors, data: [] };
   }
 
+  // If top-level educationId is missing, check if first item has it
+  if (!educationId && list.length > 0) {
+    educationId = list[0].educationId || list[0].education_id;
+  }
+
+  if (!educationId) {
+    errors.push("educationId is required");
+  }
+
+  const seenSemesters = new Set();
   const validItems = [];
+
   for (let i = 0; i < list.length; i++) {
     const rawItem = { ...list[i] };
+    const rowNumber = i + 1;
+    const rowEducationId = rawItem.educationId || rawItem.education_id;
+
+    // Check for conflicting education IDs across rows or mismatch with top-level educationId
+    if (rowEducationId && educationId && rowEducationId !== educationId) {
+      errors.push(`Row ${rowNumber}: Conflicting educationId '${rowEducationId}', expected '${educationId}'`);
+    }
+
     if (!rawItem.educationId && !rawItem.education_id && educationId) {
       rawItem.educationId = educationId;
     }
+
+    // Check for duplicate semester numbers within the same bulk payload
+    const sem = rawItem.semester !== undefined ? Number(rawItem.semester) : undefined;
+    if (sem !== undefined && !isNaN(sem)) {
+      if (seenSemesters.has(sem)) {
+        errors.push(`Row ${rowNumber}: Duplicate semester number ${sem} in bulk request`);
+      } else {
+        seenSemesters.add(sem);
+      }
+    }
+
     const itemValidation = validateCreateSemesterResult(rawItem);
     if (!itemValidation.isValid) {
-      errors.push(`Row ${i + 1} (Semester ${rawItem.semester || i + 1}): ${itemValidation.errors.join("; ")}`);
+      errors.push(`Row ${rowNumber} (Semester ${rawItem.semester || rowNumber}): ${itemValidation.errors.join("; ")}`);
     } else {
       validItems.push(itemValidation.data);
     }
@@ -137,9 +196,11 @@ function validateBulkSemesterResults(payload) {
 }
 
 module.exports = {
-  normalizeSemesterInput,
+  normalizeSemesterCreateInput,
+  normalizeSemesterUpdateInput,
+  // Backwards compatibility alias
+  normalizeSemesterInput: normalizeSemesterCreateInput,
   validateCreateSemesterResult,
   validateUpdateSemesterResult,
   validateBulkSemesterResults
 };
-

@@ -25,7 +25,7 @@ function normalizeDocumentType(type) {
 }
 
 /**
- * Normalizes document input supporting both camelCase and snake_case
+ * Normalizes document input supporting both camelCase and snake_case for creation
  */
 function normalizeDocumentInput(data = {}) {
   return {
@@ -39,6 +39,46 @@ function normalizeDocumentInput(data = {}) {
     mimeType: data.mimeType || data.mime_type || null,
     uploadedBy: data.uploadedBy || data.uploaded_by || null
   };
+}
+
+/**
+ * Normalizes document input for UPDATE (PUT) operations.
+ * Only normalizes explicitly supplied fields and preserves omitted fields as undefined.
+ */
+function normalizeDocumentUpdateInput(data = {}) {
+  const normalized = {};
+
+  if (data.educationId !== undefined || data.education_id !== undefined) {
+    normalized.educationId = data.educationId !== undefined ? data.educationId : data.education_id;
+  }
+  if (data.semesterResultId !== undefined || data.semester_result_id !== undefined) {
+    normalized.semesterResultId = data.semesterResultId !== undefined ? data.semesterResultId : data.semester_result_id;
+  }
+  if (data.studentId !== undefined || data.student_id !== undefined) {
+    normalized.studentId = data.studentId !== undefined ? data.studentId : data.student_id;
+  }
+  if (data.documentType !== undefined || data.document_type !== undefined || data.type !== undefined) {
+    const rawType = data.documentType !== undefined ? data.documentType : (data.document_type !== undefined ? data.document_type : data.type);
+    normalized.documentType = normalizeDocumentType(rawType);
+  }
+  if (data.fileName !== undefined || data.file_name !== undefined || data.name !== undefined) {
+    normalized.fileName = data.fileName !== undefined ? data.fileName : (data.file_name !== undefined ? data.file_name : data.name);
+  }
+  if (data.fileUrl !== undefined || data.file_url !== undefined || data.url !== undefined) {
+    normalized.fileUrl = data.fileUrl !== undefined ? data.fileUrl : (data.file_url !== undefined ? data.file_url : data.url);
+  }
+  if (data.fileSize !== undefined || data.file_size !== undefined) {
+    const val = data.fileSize !== undefined ? data.fileSize : data.file_size;
+    normalized.fileSize = val !== null ? Number(val) : null;
+  }
+  if (data.mimeType !== undefined || data.mime_type !== undefined) {
+    normalized.mimeType = data.mimeType !== undefined ? data.mimeType : data.mime_type;
+  }
+  if (data.uploadedBy !== undefined || data.uploaded_by !== undefined) {
+    normalized.uploadedBy = data.uploadedBy !== undefined ? data.uploadedBy : data.uploaded_by;
+  }
+
+  return normalized;
 }
 
 /**
@@ -123,9 +163,14 @@ function validateUpdateDocument(payload) {
     errors.push("Direct binary data storage in PostgreSQL is not allowed. Store files in file storage and supply file_url.");
   }
 
-  const normalized = normalizeDocumentInput(payload);
+  const fileUrl = payload.fileUrl || payload.file_url;
+  if (fileUrl && typeof fileUrl === "string" && fileUrl.startsWith("data:") && fileUrl.length > 50000) {
+    errors.push("Direct base64 data URLs in PostgreSQL are not allowed. Store files in file storage and supply a hosted file_url.");
+  }
 
-  if (payload.documentType !== undefined || payload.document_type !== undefined) {
+  const normalized = normalizeDocumentUpdateInput(payload);
+
+  if (payload.documentType !== undefined || payload.document_type !== undefined || payload.type !== undefined) {
     if (!VALID_DOCUMENT_TYPES.includes(normalized.documentType)) {
       errors.push(`document_type must be one of: ${VALID_DOCUMENT_TYPES.join(", ")}`);
     }
@@ -142,6 +187,7 @@ module.exports = {
   VALID_DOCUMENT_TYPES,
   normalizeDocumentType,
   normalizeDocumentInput,
+  normalizeDocumentUpdateInput,
   formatDocumentResponse,
   validateCreateDocument,
   validateUpdateDocument
