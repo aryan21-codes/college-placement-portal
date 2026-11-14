@@ -1,7 +1,7 @@
-import StudentLogin from './features/auth/StudentLogin'
+import StudentLayout from './app/StudentLayout';
 
 function App() {
-  return <StudentLogin />
+  return <StudentLayout />;
 }
 
-export default App
+export default App;

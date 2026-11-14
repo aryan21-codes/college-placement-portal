@@ -1,6 +1,5 @@
-
-import { useState } from 'react'
-
+import { useEffect, useState } from 'react'
+import api from '../../../services/api'
 import EducationDetails from './components/education/EducationDetails'
 import InternshipWorkExperience from './components/internship/InternshipWorkExperience'
 import SkillsSubjectsLanguages from './components/skills/SkillsSubjectsLanguages'
@@ -74,6 +73,70 @@ function StudentProfile() {
   const [requestReason, setRequestReason] = useState('')
   const [requestError, setRequestError] = useState('')
   const [changeRequests, setChangeRequests] = useState([])
+
+  // Backend profile loading state
+  const [profileLoading, setProfileLoading] = useState(true)
+  const [profileLoadError, setProfileLoadError] = useState('')
+
+  // Fetch the authenticated student's profile when this page loads.
+  useEffect(() => {
+    let isMounted = true
+
+    const fetchStudentProfile = async () => {
+      try {
+        setProfileLoading(true)
+        setProfileLoadError('')
+
+        const response = await api.get('/students/me')
+        const profile = response?.data
+
+        if (!profile) {
+          throw new Error('The backend returned an empty student profile.')
+        }
+
+        if (!isMounted) return
+
+        const loadedBasicDetails = {
+          fullName: profile.name || '',
+          dateOfBirth: profile.dateOfBirth
+            ? String(profile.dateOfBirth).slice(0, 10)
+            : '',
+          gender: profile.gender
+            ? profile.gender.charAt(0).toUpperCase() +
+              profile.gender.slice(1).toLowerCase()
+            : '',
+          college: profile.college?.name || '',
+        }
+
+        const loadedContact = {
+          phone: profile.phoneNumber
+            ? profile.phoneNumber.replace(/^\+91/, '')
+            : '',
+          personalEmail: profile.personalEmail || '',
+        }
+
+        setBasicDetails(loadedBasicDetails)
+        setSavedBasicDetails(loadedBasicDetails)
+        setEditingBasicDetails(false)
+        setContact(loadedContact)
+        setSavedContact(loadedContact)
+      } catch (error) {
+        if (isMounted) {
+          setProfileLoadError(error.message || 'Unable to load student profile.')
+        }
+      } finally {
+        if (isMounted) {
+          setProfileLoading(false)
+        }
+      }
+    }
+
+    fetchStudentProfile()
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   // Basic Details handlers
   const handleBasicDetailsChange = (e) => {
@@ -307,7 +370,6 @@ function StudentProfile() {
         <div className="flex items-center gap-3 text-lg text-slate-600 sm:gap-6">
           <button type="button" aria-label="Settings">⚙</button>
           <button type="button" aria-label="Download">↓</button>
-
           <button
             type="button"
             aria-label="Notifications"
@@ -354,8 +416,7 @@ function StudentProfile() {
             ⓘ Help
           </button>
         </aside>
-
-        {/* Profile Sidebar */}
+                {/* Profile Sidebar */}
         <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white md:block">
           <div className="border-b border-slate-100 px-4 py-8 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-slate-100 text-3xl">
@@ -423,12 +484,28 @@ function StudentProfile() {
           </div>
 
           {/* Active Section */}
-<section>
-  {activeSection !== 'Education Details' && (
-    <h2 className="text-xl font-semibold text-slate-900">
-      {activeSection}
-    </h2>
-  )}
+          <section>
+            {activeSection !== 'Education Details' &&
+              activeSection !== 'Internship & Work Ex' && (
+                <h2 className="text-xl font-semibold text-slate-900">
+                  {activeSection}
+                </h2>
+              )}
+
+            {profileLoading && (
+              <p className="mt-4 text-sm text-indigo-600" role="status">
+                Loading student profile...
+              </p>
+            )}
+
+            {profileLoadError && (
+              <p
+                className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-600"
+                role="alert"
+              >
+                Failed to load profile: {profileLoadError}
+              </p>
+            )}
             {/* BASIC DETAILS */}
             {activeSection === 'Basic Details' ? (
               <>
@@ -678,8 +755,7 @@ function StudentProfile() {
                     </div>
                   )}
                 </section>
-
-                {/* CONTACT DETAILS */}
+                                {/* CONTACT DETAILS */}
                 <section className="mt-6">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
                     <h2 className="text-lg font-semibold">Contact Details</h2>
