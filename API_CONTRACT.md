@@ -675,6 +675,15 @@ Supports qualifications such as `CURRENT`, `CLASS_12`, `CLASS_10`, `DIPLOMA`, `P
 ### POST `/education`
 Creates an education profile record.
 
+> **Security & Creation Validation Policy**:
+> - All newly created education records unconditionally start with `verificationStatus: "PENDING"` and `isLocked: false` (`lockStatus: "UNLOCKED"`).
+> - For frontend form compatibility, explicit default values (`verificationStatus: "PENDING"`, `isLocked: false`, `lockStatus: "UNLOCKED"`) are permitted for all callers (both `STUDENT` and `ADMIN`).
+> - Setting non-default status values on ordinary creation is strictly rejected:
+>   - Non-pending verification (`VERIFIED`, `REJECTED`): HTTP `403 FORBIDDEN` (STUDENT) / HTTP `400 DIRECT_VERIFICATION_DISALLOWED` (ADMIN/FPC).
+>   - Locked state (`isLocked: true`, `lockStatus: "LOCKED"`): HTTP `403 FORBIDDEN` (STUDENT) / HTTP `400 DIRECT_LOCK_DISALLOWED` (ADMIN/FPC).
+>   - Administrative metadata (`verifiedById`, `verifiedAt`, `verificationRemarks`): HTTP `403 FORBIDDEN` (STUDENT) / HTTP `400 ADMINISTRATIVE_METADATA_DISALLOWED` (ADMIN/FPC).
+> - Status and lock transitions are exclusively performed via dedicated administrative endpoints: `PATCH /api/education/:id/verify` and `PATCH /api/education/:id/lock`.
+
 Request body:
 ```json
 {
@@ -690,8 +699,8 @@ Request body:
   "endYear": 2027,
   "cgpa": 8.83,
   "percentage": 88.3,
-  "verificationStatus": "VERIFIED",
-  "lockStatus": "LOCKED",
+  "verificationStatus": "PENDING",
+  "lockStatus": "UNLOCKED",
   "institutionalRollNo": "1CR23IS058",
   "currentSemester": "7th",
   "passoutBatch": 2027
@@ -846,10 +855,108 @@ Deletes document metadata.
 
 ---
 
-## Notes
+## 9. Placement Drives & Company Recruiter Management (Module 9 & 10)
 
-- Replace `:id` with the actual student or company ID.
-- The backend currently runs locally on port `5001`.
-- Each developer needs their own local PostgreSQL database unless a shared backend is deployed.
-- Demo credentials and data are for development only.
-- Authentication and role-based authorization are not implemented yet.
+### Base URL: `/api/companies` and `/api/placements`
+
+### GET `/api/companies`
+- **Auth:** Bearer token (`STUDENT`, `FPC`, `ADMIN`)
+- **Response (`200`):**
+```json
+{
+  "success": true,
+  "message": "Companies retrieved successfully",
+  "data": [
+    {
+      "id": "company-uuid",
+      "name": "Acme Corp",
+      "website": "https://acme.example.com",
+      "location": "Bengaluru",
+      "drives": [
+        {
+          "id": "drive-uuid",
+          "title": "Software Engineer 2026",
+          "packageLPA": 14.5,
+          "minCGPA": 7.5,
+          "deadline": "2026-12-31T23:59:59.000Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### GET `/api/companies/:id`
+- **Auth:** Bearer token (`STUDENT`, `FPC`, `ADMIN`)
+- **Response (`200`):** Company details with attached drives.
+
+### GET `/api/placements/stats`
+- **Auth:** Bearer token (`STUDENT`, `FPC`, `ADMIN`)
+- **Response (`200`):**
+```json
+{
+  "success": true,
+  "message": "Placement statistics retrieved successfully",
+  "data": {
+    "totalStudents": 120,
+    "placedStudents": 85,
+    "placementPercentage": 70.83,
+    "totalCompanies": 24,
+    "highestPackage": 28.5,
+    "averagePackage": 9.42
+  }
+}
+```
+
+---
+
+## 10. Health & Diagnostic Endpoints
+
+### GET `/health`
+- **Auth:** None (Public)
+- **Response (`200`):** `{ "success": true, "message": "College Placement Portal backend is running", "database": "connected" }`
+
+### GET `/api/health`
+- **Auth:** None (Public)
+- **Response (`200`):** `{ "success": true, "message": "Placement Portal Backend is running", "data": { "status": "OK", "uptimeSeconds": 1420 } }`
+
+---
+
+## 11. Security, Response Envelopes & Error Handling
+
+All backend responses conform to the standard API response envelopes:
+
+### Standard Success Envelope
+```json
+{
+  "success": true,
+  "message": "Operation completed successfully",
+  "data": {}
+}
+```
+*When using Axios, access `response.data.data` to read the business payload.*
+
+### Standard Error Envelope
+```json
+{
+  "success": false,
+  "message": "Meaningful error message",
+  "errors": [],
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Meaningful error message",
+    "details": null
+  }
+}
+```
+
+### HTTP Status Codes:
+- `200 OK`: Successful read or update.
+- `201 Created`: Resource successfully created or upserted.
+- `400 Bad Request`: Payload validation error or invalid request format.
+- `401 Unauthorized`: Missing or invalid Bearer token.
+- `403 Forbidden`: Authenticated user lacks permission or tried accessing cross-student data.
+- `404 Not Found`: Target resource does not exist.
+- `409 Conflict`: Unique constraint violation or duplicate pending request.
+- `429 Too Many Requests`: Rate limit exceeded (includes `Retry-After` header).
+- `500 Internal Server Error`: Unhandled internal server error. Stack traces are suppressed in production.

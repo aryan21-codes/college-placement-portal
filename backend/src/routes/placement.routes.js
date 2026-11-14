@@ -1,9 +1,12 @@
 const express = require("express");
-const router = express.Router();
-
+const authenticate = require("../middleware/auth.middleware");
 const {
   getPlacementStats
 } = require("../controllers/placement.controller");
+
+const router = express.Router();
+
+router.use(authenticate);
 
 router.get("/stats", getPlacementStats);
 

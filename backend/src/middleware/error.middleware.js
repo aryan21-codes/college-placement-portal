@@ -67,14 +67,25 @@ function errorMiddleware(err, req, res, _next) {
     console.error("[UnhandledError]", err);
   }
 
+  const errorMessage =
+    isServerError && env.isProduction
+      ? "An unexpected internal error occurred"
+      : normalizedError.message || "Internal server error";
+
+  let errorsArray = [];
+  if (normalizedError instanceof ApiError && normalizedError.details) {
+    errorsArray = Array.isArray(normalizedError.details)
+      ? normalizedError.details
+      : [normalizedError.details];
+  }
+
   const responseBody = {
     success: false,
+    message: errorMessage,
+    errors: errorsArray,
     error: {
       code: normalizedError instanceof ApiError ? normalizedError.code : "INTERNAL_SERVER_ERROR",
-      message:
-        isServerError && env.isProduction
-          ? "An unexpected internal error occurred"
-          : normalizedError.message || "Internal server error"
+      message: errorMessage
     }
   };
 

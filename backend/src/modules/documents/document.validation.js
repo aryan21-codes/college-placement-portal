@@ -3,6 +3,7 @@ const VALID_DOCUMENT_TYPES = [
   "CLASS_12_MARKSHEET",
   "CURRENT_DEGREE_MARKSHEET",
   "SEMESTER_MARKSHEET",
+  "DEGREE_CERTIFICATE",
   "CERTIFICATE",
   "OTHER"
 ];
@@ -16,7 +17,8 @@ function normalizeDocumentType(type) {
 
   if (cleaned.includes("10") || cleaned.includes("CLASS_X")) return "CLASS_10_MARKSHEET";
   if (cleaned.includes("12") || cleaned.includes("CLASS_XII") || cleaned.includes("PUC")) return "CLASS_12_MARKSHEET";
-  if (cleaned.includes("CURRENT") || cleaned.includes("DEGREE")) return "CURRENT_DEGREE_MARKSHEET";
+  if (cleaned.includes("CURRENT") || (cleaned.includes("DEGREE") && cleaned.includes("MARKSHEET"))) return "CURRENT_DEGREE_MARKSHEET";
+  if (cleaned === "DEGREE_CERTIFICATE" || cleaned.includes("DEGREE")) return "DEGREE_CERTIFICATE";
   if (cleaned.includes("SEMESTER") || cleaned.includes("SEM")) return "SEMESTER_MARKSHEET";
   if (cleaned.includes("CERTIFICATE")) return "CERTIFICATE";
 
@@ -25,19 +27,41 @@ function normalizeDocumentType(type) {
 }
 
 /**
+ * Maps document type to valid Prisma DocumentType enum
+ */
+function mapToPrismaDocumentType(type) {
+  if (!type) return "OTHER";
+  const norm = normalizeDocumentType(type);
+  if (norm === "CLASS_10_MARKSHEET") return "CLASS_10_MARKSHEET";
+  if (norm === "CLASS_12_MARKSHEET") return "CLASS_12_MARKSHEET";
+  if (norm === "SEMESTER_MARKSHEET") return "SEMESTER_MARKSHEET";
+  if (norm === "CURRENT_DEGREE_MARKSHEET" || norm === "DEGREE_CERTIFICATE") return "DEGREE_CERTIFICATE";
+  return "OTHER";
+}
+
+/**
  * Normalizes document input supporting both camelCase and snake_case
  */
 function normalizeDocumentInput(data = {}) {
+  const docType = normalizeDocumentType(data.documentType || data.document_type || data.type);
+  const size = data.fileSize !== undefined
+    ? Number(data.fileSize)
+    : (data.file_size !== undefined
+        ? Number(data.file_size)
+        : (data.sizeBytes !== undefined ? Number(data.sizeBytes) : null));
+
   return {
     educationId: data.educationId || data.education_id || null,
     semesterResultId: data.semesterResultId || data.semester_result_id || null,
     studentId: data.studentId || data.student_id || null,
-    documentType: normalizeDocumentType(data.documentType || data.document_type || data.type),
+    documentType: docType,
     fileName: data.fileName || data.file_name || data.name,
     fileUrl: data.fileUrl || data.file_url || data.url,
-    fileSize: data.fileSize !== undefined ? Number(data.fileSize) : (data.file_size !== undefined ? Number(data.file_size) : null),
+    fileSize: size,
+    sizeBytes: size,
     mimeType: data.mimeType || data.mime_type || null,
-    uploadedBy: data.uploadedBy || data.uploaded_by || null
+    uploadedBy: data.uploadedBy || data.uploaded_by || null,
+    storageKey: data.storageKey || data.storage_key || null
   };
 }
 
@@ -47,26 +71,50 @@ function normalizeDocumentInput(data = {}) {
  */
 function formatDocumentResponse(doc) {
   if (!doc) return null;
+  const docType = doc.documentType || doc.type;
+  const size = doc.fileSize !== undefined ? doc.fileSize : (doc.sizeBytes !== undefined ? doc.sizeBytes : null);
+  const studentId = doc.studentId || doc.education?.studentId || null;
+
+  let uploadedByVal = doc.uploadedBy;
+  if (doc.uploadedBy && typeof doc.uploadedBy === "object") {
+    uploadedByVal = doc.uploadedBy.email || doc.uploadedBy.id || null;
+  } else if (!uploadedByVal && doc.uploadedById) {
+    uploadedByVal = doc.uploadedById;
+  }
+
   return {
     id: doc.id,
     education_id: doc.educationId,
     educationId: doc.educationId,
     semester_result_id: doc.semesterResultId,
     semesterResultId: doc.semesterResultId,
-    student_id: doc.studentId,
-    studentId: doc.studentId,
-    document_type: doc.documentType,
-    documentType: doc.documentType,
+    student_id: studentId,
+    studentId: studentId,
+    document_type: docType,
+    documentType: docType,
+    type: mapToPrismaDocumentType(docType),
     file_name: doc.fileName,
     fileName: doc.fileName,
     file_url: doc.fileUrl,
     fileUrl: doc.fileUrl,
-    file_size: doc.fileSize,
-    fileSize: doc.fileSize,
+    storage_key: doc.storageKey,
+    storageKey: doc.storageKey,
+    file_size: size,
+    fileSize: size,
+    sizeBytes: size,
+    size_bytes: size,
     mime_type: doc.mimeType,
     mimeType: doc.mimeType,
-    uploaded_by: doc.uploadedBy,
-    uploadedBy: doc.uploadedBy,
+    uploaded_by: uploadedByVal,
+    uploadedBy: uploadedByVal,
+    verification_status: doc.verificationStatus || "PENDING",
+    verificationStatus: doc.verificationStatus || "PENDING",
+    verification_remarks: doc.verificationRemarks || null,
+    verificationRemarks: doc.verificationRemarks || null,
+    verified_by_id: doc.verifiedById || null,
+    verifiedById: doc.verifiedById || null,
+    verified_at: doc.verifiedAt || null,
+    verifiedAt: doc.verifiedAt || null,
     created_at: doc.createdAt,
     createdAt: doc.createdAt,
     updated_at: doc.updatedAt,
@@ -141,6 +189,7 @@ function validateUpdateDocument(payload) {
 module.exports = {
   VALID_DOCUMENT_TYPES,
   normalizeDocumentType,
+  mapToPrismaDocumentType,
   normalizeDocumentInput,
   formatDocumentResponse,
   validateCreateDocument,

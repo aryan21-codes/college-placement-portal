@@ -1,4 +1,7 @@
 const semesterService = require("./semester.service");
+const ApiResponse = require("../../utils/ApiResponse");
+const ApiError = require("../../utils/ApiError");
+const asyncHandler = require("../../utils/asyncHandler");
 const {
   validateCreateSemesterResult,
   validateUpdateSemesterResult,
@@ -8,138 +11,80 @@ const {
 /**
  * Create or upsert a single semester result
  */
-exports.createSemesterResult = async (req, res) => {
-  try {
-    const validation = validateCreateSemesterResult(req.body);
-    if (!validation.isValid) {
-      return res.status(400).json({
-        message: "Validation failed",
-        errors: validation.errors
-      });
-    }
-
-    const result = await semesterService.createSemesterResult(validation.data);
-    res.status(201).json(result);
-  } catch (error) {
-    console.error("Error creating semester result:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error creating semester result"
-    });
+const createSemesterResult = asyncHandler(async (req, res) => {
+  const validation = validateCreateSemesterResult(req.body);
+  if (!validation.isValid) {
+    throw ApiError.badRequest("Validation failed", validation.errors, "VALIDATION_ERROR");
   }
-};
+
+  const result = await semesterService.createSemesterResult(validation.data, req.user);
+  return ApiResponse.created(res, "Semester result created successfully", result);
+});
 
 /**
  * Bulk create or update semester results for an education record
  */
-exports.bulkUpsertSemesterResults = async (req, res) => {
-  try {
-    const validation = validateBulkSemesterResults(req.body);
-    if (!validation.isValid) {
-      return res.status(400).json({
-        message: "Validation failed",
-        errors: validation.errors
-      });
-    }
-
-    const educationId = validation.educationId || validation.data[0].educationId;
-    const results = await semesterService.bulkCreateOrUpdateSemesterResults(
-      educationId,
-      validation.data
-    );
-
-    res.status(201).json({
-      message: "Semester results updated successfully",
-      educationId,
-      count: results.length,
-      data: results
-    });
-  } catch (error) {
-    console.error("Error bulk updating semester results:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error bulk updating semester results"
-    });
+const bulkUpsertSemesterResults = asyncHandler(async (req, res) => {
+  const validation = validateBulkSemesterResults(req.body);
+  if (!validation.isValid) {
+    throw ApiError.badRequest("Validation failed", validation.errors, "VALIDATION_ERROR");
   }
-};
+
+  const educationId = validation.educationId || validation.data[0].educationId;
+  const results = await semesterService.bulkCreateOrUpdateSemesterResults(
+    educationId,
+    validation.data,
+    req.user
+  );
+
+  return ApiResponse.created(res, "Semester results updated successfully", results, {
+    educationId,
+    count: results.length
+  });
+});
 
 /**
  * Get all semester results for an education record
  */
-exports.getSemesterResultsByEducation = async (req, res) => {
-  try {
-    const results = await semesterService.getSemesterResultsByEducation(req.params.educationId);
-    res.json(results);
-  } catch (error) {
-    console.error("Error fetching semester results:", error);
-    res.status(500).json({
-      message: "Error fetching semester results",
-      error: error.message
-    });
-  }
-};
+const getSemesterResultsByEducation = asyncHandler(async (req, res) => {
+  const results = await semesterService.getSemesterResultsByEducation(req.params.educationId, req.user);
+  return ApiResponse.ok(res, "Semester results retrieved successfully", results);
+});
 
 /**
  * Get single semester result by ID
  */
-exports.getSemesterResultById = async (req, res) => {
-  try {
-    const result = await semesterService.getSemesterResultById(req.params.id);
-    if (!result) {
-      return res.status(404).json({
-        message: "Semester result not found"
-      });
-    }
-    res.json(result);
-  } catch (error) {
-    console.error("Error fetching semester result:", error);
-    res.status(500).json({
-      message: "Error fetching semester result",
-      error: error.message
-    });
-  }
-};
+const getSemesterResultById = asyncHandler(async (req, res) => {
+  const result = await semesterService.getSemesterResultById(req.params.id, req.user);
+  return ApiResponse.ok(res, "Semester result retrieved successfully", result);
+});
 
 /**
  * Update a semester result
  */
-exports.updateSemesterResult = async (req, res) => {
-  try {
-    const validation = validateUpdateSemesterResult(req.body);
-    if (!validation.isValid) {
-      return res.status(400).json({
-        message: "Validation failed",
-        errors: validation.errors
-      });
-    }
-
-    const updated = await semesterService.updateSemesterResult(req.params.id, validation.data);
-    res.json(updated);
-  } catch (error) {
-    console.error("Error updating semester result:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error updating semester result"
-    });
+const updateSemesterResult = asyncHandler(async (req, res) => {
+  const validation = validateUpdateSemesterResult(req.body);
+  if (!validation.isValid) {
+    throw ApiError.badRequest("Validation failed", validation.errors, "VALIDATION_ERROR");
   }
-};
+
+  const updated = await semesterService.updateSemesterResult(req.params.id, validation.data, req.user);
+  return ApiResponse.ok(res, "Semester result updated successfully", updated);
+});
 
 /**
  * Delete a semester result
  */
-exports.deleteSemesterResult = async (req, res) => {
-  try {
-    await semesterService.deleteSemesterResult(req.params.id);
-    res.json({
-      message: "Semester result deleted successfully",
-      semesterResultId: req.params.id
-    });
-  } catch (error) {
-    console.error("Error deleting semester result:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error deleting semester result"
-    });
-  }
-};
+const deleteSemesterResult = asyncHandler(async (req, res) => {
+  const result = await semesterService.deleteSemesterResult(req.params.id, req.user);
+  return ApiResponse.ok(res, result.message, { semesterResultId: result.semesterResultId });
+});
 
+module.exports = {
+  createSemesterResult,
+  bulkUpsertSemesterResults,
+  getSemesterResultsByEducation,
+  getSemesterResultById,
+  updateSemesterResult,
+  deleteSemesterResult
+};

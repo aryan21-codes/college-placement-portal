@@ -19,7 +19,25 @@ const IMAGE_MIME_EXTENSIONS = Object.freeze({
 });
 
 function ensureDir(dirPath) {
-  fs.mkdirSync(dirPath, { recursive: true });
+  const resolved = path.resolve(dirPath);
+  if (!fs.existsSync(resolved)) {
+    fs.mkdirSync(resolved, { recursive: true });
+  }
+  const lstat = fs.lstatSync(resolved);
+  if (!lstat.isDirectory()) {
+    throw ApiError.internal(`Upload target path is not a directory: ${dirPath}`, "INVALID_UPLOAD_DIRECTORY");
+  }
+  if (lstat.isSymbolicLink()) {
+    throw ApiError.internal(`Upload target path cannot be a symbolic link: ${dirPath}`, "SYMLINK_NOT_PERMITTED");
+  }
+
+  // Ensure resolved path is strictly contained within uploadDir
+  const canonicalBase = fs.realpathSync(path.resolve(env.uploadDir));
+  const canonicalTarget = fs.realpathSync(resolved);
+  const relative = path.relative(canonicalBase, canonicalTarget);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw ApiError.internal("Upload target escapes base upload directory", "PATH_TRAVERSAL_DETECTED");
+  }
 }
 
 function createSingleUploadMiddleware({

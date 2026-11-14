@@ -2,11 +2,20 @@
  * Normalizes semester result input data supporting both camelCase and snake_case
  */
 function normalizeSemesterInput(data = {}) {
+  let semesterVal = data.semester !== undefined ? data.semester : (data.semesterNumber !== undefined ? data.semesterNumber : data.semester_number);
+  if (typeof semesterVal === "string") {
+    const match = semesterVal.match(/\d+/);
+    semesterVal = match ? parseInt(match[0], 10) : Number(semesterVal);
+  } else if (semesterVal !== undefined) {
+    semesterVal = Number(semesterVal);
+  }
+
   return {
     educationId: data.educationId || data.education_id,
-    semester: data.semester !== undefined ? Number(data.semester) : undefined,
-    sgpa: data.sgpa !== undefined ? Number(data.sgpa) : undefined,
-    cgpa: data.cgpa !== undefined ? Number(data.cgpa) : undefined,
+    semester: semesterVal,
+    semesterNumber: semesterVal,
+    sgpa: data.sgpa !== undefined && data.sgpa !== "" ? Number(data.sgpa) : undefined,
+    cgpa: data.cgpa !== undefined && data.cgpa !== "" ? Number(data.cgpa) : undefined,
     ongoingBacklogs: data.ongoingBacklogs !== undefined ? Number(data.ongoingBacklogs) : (data.ongoing_backlogs !== undefined ? Number(data.ongoing_backlogs) : 0),
     totalBacklogs: data.totalBacklogs !== undefined ? Number(data.totalBacklogs) : (data.total_backlogs !== undefined ? Number(data.total_backlogs) : 0)
   };
@@ -105,7 +114,7 @@ function validateBulkSemesterResults(payload) {
   const educationId = payload.educationId || payload.education_id;
   const list = Array.isArray(payload) ? payload : (payload.results || payload.semesters || []);
 
-  if (!educationId && (!Array.isArray(payload) || list.length === 0 || !list[0].educationId && !list[0].education_id)) {
+  if (!educationId && (!Array.isArray(payload) || list.length === 0 || (!list[0].educationId && !list[0].education_id))) {
     errors.push("educationId is required");
   }
 
@@ -136,10 +145,38 @@ function validateBulkSemesterResults(payload) {
   };
 }
 
+/**
+ * Formats a Prisma SemesterResult record for API responses
+ */
+function formatSemesterResponse(record) {
+  if (!record) return null;
+  const semNum = record.semesterNumber;
+  return {
+    id: record.id,
+    educationId: record.educationId,
+    education_id: record.educationId,
+    semesterNumber: semNum,
+    semester_number: semNum,
+    semester: semNum,
+    semesterLabel: `${semNum}${semNum === 1 ? "st" : semNum === 2 ? "nd" : semNum === 3 ? "rd" : "th"} Semester`,
+    sgpa: record.sgpa,
+    cgpa: record.cgpa,
+    ongoingBacklogs: record.ongoingBacklogs,
+    ongoing_backlogs: record.ongoingBacklogs,
+    totalBacklogs: record.totalBacklogs,
+    total_backlogs: record.totalBacklogs,
+    status: record.ongoingBacklogs > 0 ? "Failed" : "Passed",
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    documents: record.documents || [],
+    education: record.education
+  };
+}
+
 module.exports = {
   normalizeSemesterInput,
   validateCreateSemesterResult,
   validateUpdateSemesterResult,
-  validateBulkSemesterResults
+  validateBulkSemesterResults,
+  formatSemesterResponse
 };
-
