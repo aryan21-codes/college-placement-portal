@@ -1,0 +1,151 @@
+
+.cycles-page {
+  width: 100%;
+}
+
+.cycles-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.cycles-heading h2 {
+  font-size: 19px;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.cycles-heading p {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.cycle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cycle-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 23px 22px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--card-shadow);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.cycle-card:hover {
+  border-color: var(--primary);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.cycle-icon {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: var(--primary-light);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cycle-information {
+  flex: 1;
+  min-width: 0;
+}
+
+.cycle-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-bottom: 7px;
+}
+
+.cycle-information h3 {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+
+.cycle-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.cycle-meta span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cycle-arrow {
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+}
+
+.cycle-card:hover .cycle-arrow {
+  color: var(--primary);
+}
+
+.connected-companies {
+  margin-top: 25px;
+  padding: 20px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.connected-companies h3 {
+  font-size: 13px;
+  font-weight: 650;
+  margin-bottom: 13px;
+  color: var(--text-primary);
+}
+
+.company-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.company-chip {
+  padding: 7px 12px;
+  background: #F1F5F9;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.cycle-note {
+  margin-top: 17px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.api-error {
+  padding: 12px 15px;
+  margin-bottom: 15px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-radius: 7px;
+  font-size: 12px;
+}
