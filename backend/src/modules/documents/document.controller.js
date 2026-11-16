@@ -1,143 +1,106 @@
 const documentService = require("./document.service");
+const ApiResponse = require("../../utils/ApiResponse");
+const ApiError = require("../../utils/ApiError");
+const asyncHandler = require("../../utils/asyncHandler");
 const {
   validateCreateDocument,
-  validateUpdateDocument,
-  formatDocumentResponse
+  validateUpdateDocument
 } = require("./document.validation");
 
 /**
- * Create document metadata
+ * Create document metadata or process file upload
  */
-exports.createDocument = async (req, res) => {
-  try {
-    const validation = validateCreateDocument(req.body);
-    if (!validation.isValid) {
-      return res.status(400).json({
-        message: "Validation failed",
-        errors: validation.errors
-      });
-    }
+const createDocument = asyncHandler(async (req, res) => {
+  // If file uploaded via Multer multipart form-data
+  if (req.file) {
+    const payload = {
+      educationId: req.body.educationId || req.body.education_id,
+      semesterResultId: req.body.semesterResultId || req.body.semester_result_id || null,
+      documentType: req.body.documentType || req.body.document_type || req.body.type || "OTHER"
+    };
 
-    const doc = await documentService.createDocument(validation.data);
-    res.status(201).json(formatDocumentResponse(doc));
-  } catch (error) {
-    console.error("Error creating document record:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error creating document metadata"
-    });
+    const doc = await documentService.createDocument(payload, req.user, req.file);
+    return ApiResponse.created(res, "Document uploaded successfully", doc);
   }
-};
+
+  // Otherwise JSON metadata creation
+  const validation = validateCreateDocument(req.body);
+  if (!validation.isValid) {
+    throw ApiError.badRequest("Validation failed", validation.errors, "VALIDATION_ERROR");
+  }
+
+  const doc = await documentService.createDocument(validation.data, req.user);
+  return ApiResponse.created(res, "Document metadata created successfully", doc);
+});
 
 /**
  * Get all documents with optional filters
  */
-exports.getDocuments = async (req, res) => {
-  try {
-    const docs = await documentService.getDocuments(req.query);
-    res.json(docs.map(formatDocumentResponse));
-  } catch (error) {
-    console.error("Error fetching documents:", error);
-    res.status(500).json({
-      message: "Error fetching documents",
-      error: error.message
-    });
-  }
-};
+const getDocuments = asyncHandler(async (req, res) => {
+  const docs = await documentService.getDocuments(req.query, req.user);
+  return ApiResponse.ok(res, "Documents retrieved successfully", docs);
+});
 
 /**
  * Get document by ID
  */
-exports.getDocumentById = async (req, res) => {
-  try {
-    const doc = await documentService.getDocumentById(req.params.id);
-    if (!doc) {
-      return res.status(404).json({
-        message: "Document not found"
-      });
-    }
-    res.json(formatDocumentResponse(doc));
-  } catch (error) {
-    console.error("Error fetching document:", error);
-    res.status(500).json({
-      message: "Error fetching document",
-      error: error.message
-    });
-  }
-};
+const getDocumentById = asyncHandler(async (req, res) => {
+  const doc = await documentService.getDocumentById(req.params.id, req.user);
+  return ApiResponse.ok(res, "Document retrieved successfully", doc);
+});
 
 /**
  * Get documents for an education record
  */
-exports.getDocumentsByEducation = async (req, res) => {
-  try {
-    const docs = await documentService.getDocumentsByEducation(req.params.educationId);
-    res.json(docs.map(formatDocumentResponse));
-  } catch (error) {
-    console.error("Error fetching education documents:", error);
-    res.status(500).json({
-      message: "Error fetching education documents",
-      error: error.message
-    });
-  }
-};
+const getDocumentsByEducation = asyncHandler(async (req, res) => {
+  const docs = await documentService.getDocumentsByEducation(req.params.educationId, req.user);
+  return ApiResponse.ok(res, "Education documents retrieved successfully", docs);
+});
 
 /**
  * Get documents for a semester result
  */
-exports.getDocumentsBySemesterResult = async (req, res) => {
-  try {
-    const docs = await documentService.getDocumentsBySemesterResult(req.params.semesterResultId);
-    res.json(docs.map(formatDocumentResponse));
-  } catch (error) {
-    console.error("Error fetching semester documents:", error);
-    res.status(500).json({
-      message: "Error fetching semester documents",
-      error: error.message
-    });
-  }
-};
+const getDocumentsBySemesterResult = asyncHandler(async (req, res) => {
+  const docs = await documentService.getDocumentsBySemesterResult(req.params.semesterResultId, req.user);
+  return ApiResponse.ok(res, "Semester documents retrieved successfully", docs);
+});
+
+/**
+ * Get documents for a student
+ */
+const getDocumentsByStudent = asyncHandler(async (req, res) => {
+  const docs = await documentService.getDocumentsByStudent(req.params.studentId, req.user);
+  return ApiResponse.ok(res, "Student documents retrieved successfully", docs);
+});
 
 /**
  * Update document metadata
  */
-exports.updateDocument = async (req, res) => {
-  try {
-    const validation = validateUpdateDocument(req.body);
-    if (!validation.isValid) {
-      return res.status(400).json({
-        message: "Validation failed",
-        errors: validation.errors
-      });
-    }
-
-    const updated = await documentService.updateDocument(req.params.id, validation.data);
-    res.json(formatDocumentResponse(updated));
-  } catch (error) {
-    console.error("Error updating document record:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error updating document metadata"
-    });
+const updateDocument = asyncHandler(async (req, res) => {
+  const validation = validateUpdateDocument(req.body);
+  if (!validation.isValid) {
+    throw ApiError.badRequest("Validation failed", validation.errors, "VALIDATION_ERROR");
   }
-};
+
+  const updated = await documentService.updateDocument(req.params.id, validation.data, req.user);
+  return ApiResponse.ok(res, "Document metadata updated successfully", updated);
+});
 
 /**
- * Delete document metadata
+ * Delete document metadata and stored file
  */
-exports.deleteDocument = async (req, res) => {
-  try {
-    await documentService.deleteDocument(req.params.id);
-    res.json({
-      message: "Document metadata deleted successfully",
-      documentId: req.params.id
-    });
-  } catch (error) {
-    console.error("Error deleting document record:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error deleting document metadata"
-    });
-  }
-};
+const deleteDocument = asyncHandler(async (req, res) => {
+  const result = await documentService.deleteDocument(req.params.id, req.user);
+  return ApiResponse.ok(res, result.message, { documentId: result.documentId });
+});
 
+module.exports = {
+  createDocument,
+  getDocuments,
+  getDocumentById,
+  getDocumentsByEducation,
+  getDocumentsBySemesterResult,
+  getDocumentsByStudent,
+  updateDocument,
+  deleteDocument
+};
