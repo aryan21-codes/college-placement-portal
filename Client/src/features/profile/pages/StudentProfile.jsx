@@ -31,10 +31,26 @@ const mainNavigation = [
 ]
 
 const requestFields = [
-  { label: 'Full Name', field: 'fullName' },
-  { label: 'Date of Birth', field: 'dateOfBirth' },
-  { label: 'Gender', field: 'gender' },
+  { label: 'Full Name', field: 'fullName', fieldName: 'FULL_NAME' },
+  { label: 'Date of Birth', field: 'dateOfBirth', fieldName: 'DATE_OF_BIRTH' },
+  { label: 'Gender', field: 'gender', fieldName: 'GENDER' },
 ]
+
+// The API client returns the parsed JSON body. Support the documented
+// envelope and common wrapped variants without assuming one nesting level.
+function getPhoneVerificationStatus(response) {
+  const candidates = [
+    response?.data?.fields?.PHONE_NUMBER,
+    response?.fields?.PHONE_NUMBER,
+    response?.data?.data?.fields?.PHONE_NUMBER,
+    response?.data?.PHONE_NUMBER,
+    response?.PHONE_NUMBER,
+  ]
+
+  return candidates.find(
+    (value) => value && typeof value === 'object' && !Array.isArray(value)
+  ) || null
+}
 
 function StudentProfile() {
   const [activeSection, setActiveSection] = useState('Basic Details')
@@ -65,14 +81,33 @@ function StudentProfile() {
   const [editingContact, setEditingContact] = useState(false)
   const [contactError, setContactError] = useState('')
   const [contactSuccess, setContactSuccess] = useState('')
+  const [contactSaving, setContactSaving] = useState(false)
+  const [phoneVerification, setPhoneVerification] = useState(null)
+  const [verificationLoading, setVerificationLoading] = useState(true)
+  const [verificationError, setVerificationError] = useState('')
+  const [otpRequesting, setOtpRequesting] = useState(false)
+  const [otpRequestMessage, setOtpRequestMessage] = useState('')
+  const [otpRequestError, setOtpRequestError] = useState('')
+  const [otpValue, setOtpValue] = useState('')
+  const [otpFlowStarted, setOtpFlowStarted] = useState(false)
+  const [otpConfirming, setOtpConfirming] = useState(false)
+  const [otpResending, setOtpResending] = useState(false)
+  const [otpConfirmMessage, setOtpConfirmMessage] = useState('')
+  const [otpConfirmError, setOtpConfirmError] = useState('')
+  const [otpResendMessage, setOtpResendMessage] = useState('')
 
   // Change Requests state
   const [requestMenuOpen, setRequestMenuOpen] = useState(false)
   const [selectedRequestField, setSelectedRequestField] = useState('')
   const [requestedValue, setRequestedValue] = useState('')
   const [requestReason, setRequestReason] = useState('')
+  const [requestFile, setRequestFile] = useState(null)
   const [requestError, setRequestError] = useState('')
+  const [requestSuccess, setRequestSuccess] = useState('')
+  const [requestSubmitting, setRequestSubmitting] = useState(false)
+  const [requestsLoading, setRequestsLoading] = useState(true)
   const [changeRequests, setChangeRequests] = useState([])
+  const [allowedChangeRequestFields, setAllowedChangeRequestFields] = useState([])
 
   // Backend profile loading state
   const [profileLoading, setProfileLoading] = useState(true)
@@ -87,7 +122,7 @@ function StudentProfile() {
         setProfileLoading(true)
         setProfileLoadError('')
 
-        const response = await api.get('/students/me')
+        const response = await api.students.me()
         const profile = response?.data
 
         if (!profile) {
@@ -117,6 +152,7 @@ function StudentProfile() {
 
         setBasicDetails(loadedBasicDetails)
         setSavedBasicDetails(loadedBasicDetails)
+        setAllowedChangeRequestFields(profile.allowedChangeRequestFields || [])
         setEditingBasicDetails(false)
         setContact(loadedContact)
         setSavedContact(loadedContact)
@@ -137,6 +173,165 @@ function StudentProfile() {
       isMounted = false
     }
   }, [])
+
+  // Fetch the authenticated student's persisted profile change requests.
+  useEffect(() => {
+    let isMounted = true
+
+    const fetchChangeRequests = async () => {
+      try {
+        setRequestsLoading(true)
+        const response = await api.profileRequests.mine({ page: 1, limit: 100 })
+        const rows = Array.isArray(response?.data) ? response.data : []
+        if (isMounted) {
+          setChangeRequests(rows.map((item) => ({
+            id: item.id,
+            fieldName: item.fieldName,
+            field: requestFields.find((field) => field.fieldName === item.fieldName)?.field || item.fieldName,
+            currentValue: item.oldValue || '',
+            requestedValue: item.requestedValue || '',
+            reason: item.reason || '',
+            status: item.status || 'PENDING',
+            submittedAt: item.createdAt || item.updatedAt || '',
+            reviewRemarks: item.reviewRemarks || '',
+          })))
+        }
+      } catch (error) {
+        if (isMounted) setRequestError(error.message || 'Unable to load change requests.')
+      } finally {
+        if (isMounted) setRequestsLoading(false)
+      }
+    }
+
+    fetchChangeRequests()
+    return () => { isMounted = false }
+  }, [])
+
+  // Fetch the authenticated student's phone verification status.
+  useEffect(() => {
+    let isMounted = true
+
+    const fetchPhoneVerificationStatus = async () => {
+      try {
+        setVerificationLoading(true)
+        setVerificationError('')
+
+        const response = await api.students.contactStatus()
+        const status = getPhoneVerificationStatus(response)
+
+        if (!status) {
+          throw new Error('Phone verification status was not included in the response.')
+        }
+
+        if (isMounted) setPhoneVerification(status)
+      } catch (error) {
+        if (isMounted) {
+          setVerificationError(error.message || 'Unable to load phone verification status.')
+        }
+      } finally {
+        if (isMounted) setVerificationLoading(false)
+      }
+    }
+
+    fetchPhoneVerificationStatus()
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  // Request an OTP for phone verification.
+  const handleRequestPhoneOtp = async () => {
+    if (!phoneVerification?.canRequestOtp) return
+
+    try {
+      setOtpRequesting(true)
+      setOtpRequestMessage('')
+      setOtpRequestError('')
+
+      const response = await api.students.requestOtp('PHONE_NUMBER')
+      setOtpRequestMessage(
+        response?.message || 'OTP request submitted successfully.'
+      )
+      setOtpFlowStarted(true)
+      setOtpValue('')
+      setOtpConfirmMessage('')
+      setOtpConfirmError('')
+      setOtpResendMessage('')
+
+      // Refresh the status so the UI reflects any active challenge/cooldown.
+      const statusResponse = await api.students.contactStatus()
+      const status = getPhoneVerificationStatus(statusResponse)
+      if (status) setPhoneVerification(status)
+    } catch (error) {
+      setOtpRequestError(
+        error.message || 'Unable to request an OTP. Please try again.'
+      )
+
+      // Refresh status after a failed request too, in case the backend updated limits.
+      try {
+        const statusResponse = await api.students.contactStatus()
+        const status = getPhoneVerificationStatus(statusResponse)
+        if (status) setPhoneVerification(status)
+      } catch {
+        // Keep the original OTP request error visible.
+      }
+    } finally {
+      setOtpRequesting(false)
+    }
+  }
+
+  const refreshPhoneVerificationStatus = async () => {
+    const statusResponse = await api.students.contactStatus()
+    const status = getPhoneVerificationStatus(statusResponse)
+    if (status) setPhoneVerification(status)
+    return status
+  }
+
+  const handleResendPhoneOtp = async () => {
+    try {
+      setOtpResending(true)
+      setOtpResendMessage('')
+      setOtpConfirmError('')
+      const response = await api.students.resendOtp('PHONE_NUMBER')
+      setOtpResendMessage(response?.message || 'A new OTP request was submitted.')
+      await refreshPhoneVerificationStatus()
+    } catch (error) {
+      setOtpConfirmError(error.message || 'Unable to resend OTP. Please try again.')
+      try {
+        await refreshPhoneVerificationStatus()
+      } catch {
+        // Preserve the resend error if status refresh also fails.
+      }
+    } finally {
+      setOtpResending(false)
+    }
+  }
+
+  const handleConfirmPhoneOtp = async (event) => {
+    event.preventDefault()
+    const normalizedOtp = otpValue.trim()
+
+    if (!/^\d{4,8}$/.test(normalizedOtp)) {
+      setOtpConfirmError('Enter the OTP using 4 to 8 digits.')
+      return
+    }
+
+    try {
+      setOtpConfirming(true)
+      setOtpConfirmError('')
+      setOtpConfirmMessage('')
+      const response = await api.students.confirmOtp('PHONE_NUMBER', normalizedOtp)
+      setOtpConfirmMessage(response?.message || 'Phone number verified successfully.')
+      setOtpFlowStarted(false)
+      setOtpValue('')
+      await refreshPhoneVerificationStatus()
+    } catch (error) {
+      setOtpConfirmError(error.message || 'Invalid or expired OTP. Please try again.')
+    } finally {
+      setOtpConfirming(false)
+    }
+  }
 
   // Basic Details handlers
   const handleBasicDetailsChange = (e) => {
@@ -211,32 +406,42 @@ function StudentProfile() {
     }))
   }
 
-  const handleContactSave = (e) => {
+  // The current backend supports phoneNumber updates, but not personalEmail.
+  const handleContactSave = async (e) => {
     e.preventDefault()
 
     const phone = contact.phone.trim()
-    const personalEmail = contact.personalEmail.trim()
 
-    if (phone && !/^[6-9]\d{9}$/.test(phone)) {
+    if (!phone || !/^[6-9]\d{9}$/.test(phone)) {
       setContactError('Enter a valid 10-digit Indian mobile number.')
       return
     }
 
-    if (
-      personalEmail &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(personalEmail)
-    ) {
-      setContactError('Enter a valid personal email address.')
-      return
+    try {
+      setContactSaving(true)
+      setContactError('')
+      setContactSuccess('')
+
+      const response = await api.students.updateMe({
+        phoneNumber: `+91${phone}`,
+      })
+      const updatedProfile = response?.data
+      const updatedContact = {
+        ...savedContact,
+        phone: updatedProfile?.phoneNumber
+          ? updatedProfile.phoneNumber.replace(/^\+91/, '')
+          : phone,
+      }
+
+      setContact(updatedContact)
+      setSavedContact(updatedContact)
+      setContactSuccess('Phone number saved successfully.')
+      setEditingContact(false)
+    } catch (error) {
+      setContactError(error.message || 'Unable to update phone number. Please try again.')
+    } finally {
+      setContactSaving(false)
     }
-
-    const updatedContact = { phone, personalEmail }
-
-    setContact(updatedContact)
-    setSavedContact(updatedContact)
-    setContactError('')
-    setContactSuccess('Contact details updated successfully.')
-    setEditingContact(false)
   }
 
   const handleContactCancel = () => {
@@ -254,91 +459,106 @@ function StudentProfile() {
   }
 
   // Change Request handlers
-  const getCurrentFieldValue = (field) => {
-    return savedBasicDetails[field] || ''
-  }
+  const getCurrentFieldValue = (field) => savedBasicDetails[field] || ''
 
   const openChangeRequest = (field) => {
+    const fieldConfig = requestFields.find((item) => item.field === field)
     const pendingRequest = changeRequests.some(
-      (request) =>
-        request.field === field && request.status === 'Pending',
+      (request) => request.field === field && request.status === 'PENDING',
     )
 
     setRequestMenuOpen(false)
     setRequestError('')
+    setRequestSuccess('')
+
+    if (!fieldConfig || !allowedChangeRequestFields.includes(fieldConfig.fieldName)) {
+      setRequestError('This profile field is not currently eligible for a change request.')
+      return
+    }
 
     if (pendingRequest) {
-      const fieldLabel = requestFields.find(
-        (item) => item.field === field,
-      )?.label
-
-      setRequestError(
-        `You already have a pending request for ${fieldLabel}.`,
-      )
+      setRequestError(`You already have a pending request for ${fieldConfig.label}.`)
       return
     }
 
     setSelectedRequestField(field)
     setRequestedValue('')
     setRequestReason('')
+    setRequestFile(null)
   }
 
   const closeChangeRequest = () => {
     setSelectedRequestField('')
     setRequestedValue('')
     setRequestReason('')
+    setRequestFile(null)
     setRequestError('')
   }
 
-  const handleChangeRequestSubmit = (e) => {
+  const handleChangeRequestSubmit = async (e) => {
     e.preventDefault()
-
+    const fieldConfig = requestFields.find((item) => item.field === selectedRequestField)
     const newValue = requestedValue.trim()
     const reason = requestReason.trim()
     const currentValue = getCurrentFieldValue(selectedRequestField)
 
-    if (!newValue) {
-      setRequestError('Please enter the requested value.')
-      return
-    }
-
-    if (!reason) {
-      setRequestError('Please provide a reason for this change.')
-      return
-    }
-
-    if (newValue === currentValue) {
-      setRequestError(
-        'The requested value is the same as the current value.',
-      )
-      return
-    }
-
+    if (!fieldConfig) return
+    if (!newValue) return setRequestError('Please enter the requested value.')
+    if (reason.length < 5) return setRequestError('Reason must contain at least 5 characters.')
+    if (newValue === currentValue) return setRequestError('The requested value is the same as the current value.')
     if (selectedRequestField === 'dateOfBirth') {
       const date = new Date(`${newValue}T00:00:00`)
-
-      if (Number.isNaN(date.getTime()) || date > new Date()) {
-        setRequestError('Please enter a valid date of birth.')
-        return
-      }
+      if (Number.isNaN(date.getTime()) || date > new Date()) return setRequestError('Please enter a valid date of birth.')
+    }
+    if (selectedRequestField === 'fullName' && !requestFile) {
+      return setRequestError('A supporting document is required for a full name change.')
+    }
+    if (requestFile && requestFile.size > 5 * 1024 * 1024) {
+      return setRequestError('Supporting document must be 5 MB or smaller.')
     }
 
-    const newRequest = {
-      id: `${Date.now()}-${Math.random()}`,
-      field: selectedRequestField,
-      currentValue,
-      requestedValue: newValue,
+    const backendRequestedValue = selectedRequestField === 'gender'
+      ? ({ Male: 'MALE', Female: 'FEMALE', Other: 'OTHER', 'Prefer not to say': 'PREFER_NOT_TO_SAY' }[newValue] || newValue.toUpperCase())
+      : newValue
+
+    const allowedFileTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+    if (requestFile && !allowedFileTypes.includes(requestFile.type)) {
+      return setRequestError('Upload a PDF, JPG, PNG, or WEBP file.')
+    }
+
+    const fields = {
+      fieldName: fieldConfig.fieldName,
+      requestedValue: backendRequestedValue,
       reason,
-      status: 'Pending',
-      submittedAt: new Date().toLocaleDateString(),
     }
 
-    setChangeRequests((previous) => [
-      newRequest,
-      ...previous,
-    ])
+    try {
+      setRequestSubmitting(true)
+      setRequestError('')
+      const response = requestFile
+        ? await api.profileRequests.createWithDocument(fields, requestFile)
+        : await api.profileRequests.create(fields)
+      const created = response?.data
+      if (!created?.id) throw new Error('The backend did not return the created change request.')
 
-    closeChangeRequest()
+      setChangeRequests((previous) => [{
+        id: created.id,
+        fieldName: created.fieldName,
+        field: selectedRequestField,
+        currentValue: created.oldValue || currentValue,
+        requestedValue: created.requestedValue || backendRequestedValue,
+        reason: created.reason || reason,
+        status: created.status || 'PENDING',
+        submittedAt: created.createdAt || new Date().toISOString(),
+        reviewRemarks: created.reviewRemarks || '',
+      }, ...previous])
+      setRequestSuccess(response?.message || 'Change request submitted successfully.')
+      closeChangeRequest()
+    } catch (error) {
+      setRequestError(error.message || 'Unable to submit the change request.')
+    } finally {
+      setRequestSubmitting(false)
+    }
   }
 
   // Profile navigation
@@ -688,11 +908,16 @@ function StudentProfile() {
                     </div>
                   </div>
 
+                  {requestSuccess && (
+                    <p className="mt-3 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{requestSuccess}</p>
+                  )}
                   {requestError && !selectedRequestField && (
                     <p className="mt-3 text-sm text-red-600">{requestError}</p>
                   )}
 
-                  {changeRequests.length === 0 ? (
+                  {requestsLoading ? (
+                    <p className="py-5 text-sm text-slate-500">Loading your change requests...</p>
+                  ) : changeRequests.length === 0 ? (
                     <div className="space-y-3 py-5 text-sm text-slate-500">
                       <p>
                         Your profile is locked. To change a locked detail,
@@ -716,13 +941,13 @@ function StudentProfile() {
                             </h3>
 
                             <span className={`rounded-full px-3 py-1 text-xs font-medium ${
-                              request.status === 'Pending'
+                              request.status === 'PENDING'
                                 ? 'bg-amber-50 text-amber-700'
-                                : request.status === 'Approved'
+                                : request.status === 'APPROVED'
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : 'bg-red-50 text-red-700'
                             }`}>
-                              {request.status}
+                              {request.status === 'PENDING' ? 'Pending' : request.status === 'APPROVED' ? 'Approved' : 'Rejected'}
                             </span>
                           </div>
 
@@ -746,9 +971,12 @@ function StudentProfile() {
                             <p className="text-slate-500">Reason</p>
                             <p className="mt-1 text-slate-700">{request.reason}</p>
                           </div>
+                          {request.reviewRemarks && (
+                            <p className="mt-3 text-sm text-slate-600">Review remarks: {request.reviewRemarks}</p>
+                          )}
 
                           <p className="mt-3 text-xs text-slate-400">
-                            Submitted on: {request.submittedAt}
+                            Submitted on: {request.submittedAt ? new Date(request.submittedAt).toLocaleDateString() : '—'}
                           </p>
                         </div>
                       ))}
@@ -815,10 +1043,11 @@ function StudentProfile() {
                           name="personalEmail"
                           type="email"
                           value={contact.personalEmail}
-                          onChange={handleContactChange}
-                          placeholder="Enter personal email address"
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                          readOnly
+                          placeholder="Not provided"
+                          className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none"
                         />
+                        <p className="mt-1 text-xs text-slate-500">Personal email updates are unavailable because the current backend does not support this field.</p>
                       </div>
 
                       {contactError && (
@@ -828,9 +1057,10 @@ function StudentProfile() {
                       <div className="flex flex-wrap gap-3">
                         <button
                           type="submit"
-                          className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                          disabled={contactSaving}
+                          className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                          Save Changes
+                          {contactSaving ? 'Saving...' : 'Save Changes'}
                         </button>
 
                         <button
@@ -851,6 +1081,124 @@ function StudentProfile() {
                             ? `+91 ${savedContact.phone}`
                             : '+91 XXXXX XXXXX'}
                         </p>
+                        <div className="mt-2 text-xs">
+                          {verificationLoading ? (
+                            <span className="text-slate-500">Checking verification status...</span>
+                          ) : verificationError ? (
+                            <span className="text-red-600">{verificationError}</span>
+                          ) : phoneVerification?.isVerified ? (
+                            <span className="font-medium text-emerald-600">● Phone verified</span>
+                          ) : (
+                            <span className="font-medium text-amber-600">● Phone not verified</span>
+                          )}
+                        </div>
+                        {!verificationLoading && phoneVerification?.providerAvailable === false && (
+                          <p className="mt-1 text-xs text-amber-700">
+                            OTP verification is currently unavailable because the SMS provider is disabled.
+                          </p>
+                        )}
+
+                        {otpRequestMessage && (
+                          <p className="mt-2 text-xs text-emerald-700">{otpRequestMessage}</p>
+                        )}
+                        {otpRequestError && (
+                          <p className="mt-2 text-xs text-red-600">{otpRequestError}</p>
+                        )}
+
+                        {!verificationLoading && !phoneVerification?.isVerified && (
+                          <button
+                            type="button"
+                            onClick={handleRequestPhoneOtp}
+                            disabled={
+                              otpRequesting ||
+                              !phoneVerification?.canRequestOtp ||
+                              phoneVerification?.providerAvailable === false
+                            }
+                            className="mt-3 rounded-lg border border-indigo-600 px-4 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400 disabled:hover:bg-white"
+                          >
+                            {otpRequesting
+                              ? 'Requesting OTP...'
+                              : phoneVerification?.providerAvailable === false
+                                ? 'SMS verification unavailable'
+                                : phoneVerification?.canRequestOtp
+                                  ? 'Verify Phone Number'
+                                  : 'OTP request unavailable'}
+                          </button>
+                        )}
+
+                        {otpFlowStarted && (
+                          <form
+                            onSubmit={handleConfirmPhoneOtp}
+                            className="mt-4 max-w-md rounded-lg border border-indigo-100 bg-indigo-50/50 p-4"
+                          >
+                            <h3 className="text-sm font-semibold text-slate-800">
+                              Verify your phone number
+                            </h3>
+                            <p className="mt-1 text-xs text-slate-600">
+                              Enter the one-time password sent to your registered mobile number.
+                            </p>
+
+                            <label htmlFor="phoneOtp" className="mt-3 block text-xs font-medium text-slate-700">
+                              One-Time Password (OTP)
+                            </label>
+                            <input
+                              id="phoneOtp"
+                              name="phoneOtp"
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={8}
+                              value={otpValue}
+                              onChange={(event) => setOtpValue(event.target.value.replace(/\D/g, '').slice(0, 8))}
+                              placeholder="Enter OTP"
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                            />
+
+                            {otpConfirmMessage && (
+                              <p className="mt-2 text-xs text-emerald-700">{otpConfirmMessage}</p>
+                            )}
+                            {otpConfirmError && (
+                              <p className="mt-2 text-xs text-red-600">{otpConfirmError}</p>
+                            )}
+                            {otpResendMessage && (
+                              <p className="mt-2 text-xs text-emerald-700">{otpResendMessage}</p>
+                            )}
+
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <button
+                                type="submit"
+                                disabled={otpConfirming || otpValue.trim().length < 4}
+                                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {otpConfirming ? 'Verifying...' : 'Confirm OTP'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleResendPhoneOtp}
+                                disabled={
+                                  otpResending ||
+                                  phoneVerification?.providerAvailable === false ||
+                                  (phoneVerification?.resendsRemaining ?? 0) <= 0
+                                }
+                                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {otpResending ? 'Resending...' : 'Resend OTP'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOtpFlowStarted(false)
+                                  setOtpValue('')
+                                  setOtpConfirmError('')
+                                  setOtpConfirmMessage('')
+                                }}
+                                className="rounded-lg px-3 py-2 text-xs text-slate-600 hover:bg-white"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        )}
                       </div>
 
                       <div>
@@ -998,6 +1346,22 @@ function StudentProfile() {
                 )}
               </div>
 
+              {selectedRequestField === 'fullName' && (
+                <div>
+                  <label htmlFor="requestSupportingDocument" className="mb-2 block text-sm font-medium">
+                    Supporting Document * (PDF, JPG, PNG, WEBP; max 5 MB)
+                  </label>
+                  <input
+                    id="requestSupportingDocument"
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                    onChange={(e) => setRequestFile(e.target.files?.[0] || null)}
+                    required
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="requestReason"
@@ -1032,9 +1396,10 @@ function StudentProfile() {
 
                 <button
                   type="submit"
-                  className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                  disabled={requestSubmitting}
+                  className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Submit Request
+                  {requestSubmitting ? 'Submitting...' : 'Submit Request'}
                 </button>
               </div>
             </form>

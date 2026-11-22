@@ -4,7 +4,7 @@ import StudentDashboard from '../features/dashboard/student/StudentDashboard'
 import StudentProfile from '../features/profile/pages/StudentProfile'
 
 function StudentLayout() {
-  const [currentPage, setCurrentPage] = useState('profile')
+  const [currentPage] = useState('profile')
 
   return (
     <div className="min-h-screen bg-slate-50">

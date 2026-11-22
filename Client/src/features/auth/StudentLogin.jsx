@@ -1,8 +1,8 @@
 
 import { useState } from 'react'
-import StudentLayout from '../../app/StudentLayout'
+import api, { auth } from '../../services/api'
 
-function StudentLogin() {
+function StudentLogin({ onLogin }) {
   const [screen, setScreen] = useState('login')
   const [showPassword, setShowPassword] = useState(false)
   const [email, setEmail] = useState('')
@@ -10,50 +10,33 @@ function StudentLogin() {
   const [resetEmail, setResetEmail] = useState('')
   const [error, setError] = useState('')
   const [resetMessage, setResetMessage] = useState('')
-  const [loggedIn, setLoggedIn] = useState(false)
 
-  const emailPattern = /^[a-zA-Z0-9._%+-]+@cmrit\.ac\.in$/i
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const strongPassword =
-    /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/
-
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault()
     setError('')
-
-    if (!emailPattern.test(email.trim())) {
-      setError('Please enter a valid @cmrit.ac.in email address.')
-      return
+    setIsSubmitting(true)
+    try {
+      const response = await api.auth.login({ email: email.trim(), password })
+      const token = response?.data?.accessToken
+      const user = response?.data?.user
+      if (!token) throw new Error('Login response did not include an access token.')
+      if (user?.role && user.role !== 'STUDENT') {
+        throw new Error(`This frontend currently supports STUDENT accounts. Received role: ${user.role}.`)
+      }
+      auth.setToken(token)
+      onLogin?.(user)
+    } catch (err) {
+      setError(err.message || 'Unable to sign in. Please try again.')
+    } finally {
+      setIsSubmitting(false)
     }
-
-    if (!strongPassword.test(password)) {
-      setError(
-        'Password must contain at least 8 characters, uppercase, lowercase, a number and a special character.'
-      )
-      return
-    }
-
-    // Frontend testing only. Real authentication will be connected later.
-    setLoggedIn(true)
   }
 
   const handleForgotPassword = (e) => {
     e.preventDefault()
-    setResetMessage('')
-
-    if (!emailPattern.test(resetEmail.trim())) {
-      setResetMessage('Please enter a valid @cmrit.ac.in email address.')
-      return
-    }
-
-    // Actual reset email delivery requires backend integration.
-    setResetMessage(
-      'Email format accepted. Password reset will be available after account verification is connected.'
-    )
-  }
-
-  if (loggedIn) {
-    return <StudentLayout />
+    setResetMessage('Password recovery is not provided by the current backend API. Please contact your placement coordinator.')
   }
 
   return (
@@ -188,9 +171,10 @@ function StudentLogin() {
 
                 <button
                   type="submit"
-                  className="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-3 rounded-lg transition duration-200"
+                  disabled={isSubmitting}
+                  className="w-full bg-blue-700 hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60 text-white font-semibold py-3 rounded-lg transition duration-200"
                 >
-                  Sign In
+                  {isSubmitting ? 'Signing in...' : 'Sign In'}
                 </button>
               </form>
             </>

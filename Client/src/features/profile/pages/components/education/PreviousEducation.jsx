@@ -30,7 +30,6 @@ const initialEducation = [
 
 function PreviousEducation() {
   const [education, setEducation] = useState(initialEducation)
-  const [savedEducation, setSavedEducation] = useState(initialEducation)
   const [editingId, setEditingId] = useState(null)
   const [editSnapshot, setEditSnapshot] = useState(null)
 
@@ -96,18 +95,14 @@ function PreviousEducation() {
 
     const item = education.find((entry) => entry.id === id)
 
+    if (!item) return
+
     if (
       (item.marksObtained !== '' || item.totalMarks !== '') &&
       getPercentage(item) === ''
     ) {
       return
     }
-
-    setSavedEducation((previous) =>
-      previous.map((entry) =>
-        entry.id === id ? { ...item } : entry
-      )
-    )
 
     setEditingId(null)
     setEditSnapshot(null)
@@ -128,6 +123,7 @@ function PreviousEducation() {
 
   const handleUpload = (id, e) => {
     const files = Array.from(e.target.files || [])
+
     const validTypes = [
       'application/pdf',
       'image/jpeg',
@@ -212,6 +208,7 @@ function PreviousEducation() {
           <h3 className="text-lg font-semibold text-slate-800">
             Previous Education
           </h3>
+
           <p className="mt-1 text-sm text-slate-500">
             Your school and pre-university academic qualifications.
           </p>
@@ -239,6 +236,7 @@ function PreviousEducation() {
                       <h4 className="text-lg font-semibold text-slate-800">
                         {item.level}
                       </h4>
+
                       <p className="mt-1 text-sm text-slate-500">
                         {item.passingYear || 'Passing year not provided'}
                       </p>
@@ -248,6 +246,7 @@ function PreviousEducation() {
                   <div className="flex flex-wrap items-center gap-5">
                     <div>
                       <p className="text-xs text-slate-500">MARKS</p>
+
                       <p className="mt-1 text-xl font-semibold text-emerald-600">
                         {item.marksObtained !== '' && item.totalMarks !== ''
                           ? `${item.marksObtained}/${item.totalMarks}`
@@ -257,6 +256,7 @@ function PreviousEducation() {
 
                     <div>
                       <p className="text-xs text-slate-500">PERCENTAGE</p>
+
                       <p className="mt-1 text-xl font-semibold text-emerald-600">
                         {percentage !== '' ? `${percentage}%` : '—'}
                       </p>
@@ -334,6 +334,7 @@ function PreviousEducation() {
                         <label className="mb-1 block text-sm text-slate-500">
                           Marks Obtained
                         </label>
+
                         <input
                           type="number"
                           min="0"
@@ -351,6 +352,7 @@ function PreviousEducation() {
                         <label className="mb-1 block text-sm text-slate-500">
                           Total Marks
                         </label>
+
                         <input
                           type="number"
                           min="1"
@@ -367,6 +369,7 @@ function PreviousEducation() {
                         <label className="mb-1 block text-sm text-slate-500">
                           Calculated Percentage
                         </label>
+
                         <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-emerald-600">
                           {percentage !== '' ? `${percentage}%` : 'Enter valid marks'}
                         </div>
@@ -418,10 +421,12 @@ function PreviousEducation() {
                         >
                           <div className="flex min-w-0 items-center gap-3">
                             <span className="text-2xl">📄</span>
+
                             <div className="min-w-0">
                               <p className="truncate text-sm font-semibold text-slate-800">
                                 {doc.name}
                               </p>
+
                               <p className="mt-1 text-xs text-slate-500">
                                 {formatSize(doc.size)}
                               </p>
@@ -465,6 +470,7 @@ function PreviousEducation() {
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 px-4 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50">
                       <span>+</span>
                       Upload Marksheet
+
                       <input
                         type="file"
                         accept=".pdf,.jpg,.jpeg,.png"
@@ -507,6 +513,7 @@ function PreviousEducation() {
                 <h3 className="text-base font-semibold text-slate-800">
                   Marksheet Preview
                 </h3>
+
                 <p className="truncate text-xs text-slate-500">
                   {previewDocument.name}
                 </p>
