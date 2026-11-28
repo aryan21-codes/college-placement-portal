@@ -1,10 +1,13 @@
 const express = require("express");
-const router = express.Router();
-
+const authenticate = require("../middleware/auth.middleware");
 const {
   getCompanies,
   getCompanyById
 } = require("../controllers/company.controller");
+
+const router = express.Router();
+
+router.use(authenticate);
 
 router.get("/", getCompanies);
 router.get("/:id", getCompanyById);

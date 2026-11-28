@@ -117,6 +117,9 @@ enum AuditAction {
   FIELD_POLICY_UPDATED
   EDUCATION_VERIFIED
   EDUCATION_REJECTED
+  EDUCATION_LOCKED
+  EDUCATION_UNLOCKED
+  EDUCATION_RESET
   DOCUMENT_VERIFIED
   DOCUMENT_REJECTED
   IDENTITY_VERIFICATION_STARTED
@@ -295,6 +298,7 @@ model Education {
   verifiedById        String?
   verifiedAt          DateTime?
   verificationRemarks String?
+  isLocked            Boolean            @default(false)
 
   student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
   verifiedBy User?   @relation("EducationVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)

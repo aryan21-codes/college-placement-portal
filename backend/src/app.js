@@ -12,6 +12,7 @@ const notFoundMiddleware = require("./middleware/not-found.middleware");
 const errorMiddleware = require("./middleware/error.middleware");
 const ApiError = require("./utils/ApiError");
 const asyncHandler = require("./utils/asyncHandler");
+const { resolveSafeUploadPath } = require("./utils/storage");
 
 function createApp({ trustProxy = env.trustProxy } = {}) {
   const app = express();
@@ -30,7 +31,7 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
       origin: allowedOrigins,
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: ["Content-Type", "Authorization", "ngrok-skip-browser-warning"],
     })
   );
 
@@ -133,7 +134,8 @@ function createProtectedUploadHandler({ subdir, lookupStudentScope }) {
       assertCollegeAccess(req.user, student.collegeId);
     }
 
-    const filePath = path.join(env.uploadDir, subdir, safeFilename);
+    // Secure path resolution: enforces canonical containment, rejects internal/external symlinks, and verifies regular file
+    const filePath = resolveSafeUploadPath(storageKey, env.uploadDir, { mustBeFile: true });
 
     if (!fs.existsSync(filePath)) {
       throw ApiError.notFound(

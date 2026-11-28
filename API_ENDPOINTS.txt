@@ -1,0 +1,234 @@
+# COLLEGE PLACEMENT PORTAL — BACKEND API ENDPOINTS
+
+## 1. Server Configuration
+
+**Backend:** Node.js + Express 5 + PostgreSQL + Prisma ORM
+
+**Default local server:** `http://localhost:5001`
+
+**API Base URL:** `http://localhost:5001/api`
+
+**Authentication Header:**
+```http
+Authorization: Bearer <accessToken>
+```
+
+**Content Types:**
+- `application/json` — Standard API requests.
+- `multipart/form-data` — File uploads.
+
+**User Roles:**
+- `STUDENT`
+- `FPC`
+- `ADMIN`
+
+The default port is 5001. If `PORT` is configured in `.env`, the configured port is used instead.
+
+---
+
+## 2. Health & System
+
+| Method | Endpoint | Authentication | Description |
+|---|---|---|---|
+| GET | `/health` | Public | Root-level database health check |
+| GET | `/api/health` | Public | API health endpoint |
+| GET | `/api/db-test` | Public | Database connectivity test |
+
+---
+
+## 3. Authentication
+
+Base path: `/api/auth`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| POST | `/api/auth/login` | Public | Login using configured credentials |
+| GET | `/api/auth/me` | Authenticated | Get current authenticated user |
+| POST | `/api/auth/change-password` | Authenticated | Change account password |
+
+**Important:** Registration and logout routes are not currently defined in the authentication router. Logout is handled by the client clearing its stored token.
+
+---
+
+## 4. Student Profile & Contact Verification
+
+Base path: `/api/students`
+
+### Student self-service
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/students/me` | STUDENT | Get own student profile |
+| PATCH | `/api/students/me/profile` | STUDENT | Update permitted profile fields |
+| POST | `/api/students/me/photo` | STUDENT | Upload profile photo |
+| GET | `/api/students/me/verification/status` | STUDENT | Get contact verification status |
+| POST | `/api/students/me/verification/request` | STUDENT | Request contact OTP |
+| POST | `/api/students/me/verification/resend` | STUDENT | Resend contact OTP |
+| POST | `/api/students/me/verification/confirm` | STUDENT | Confirm contact OTP |
+| GET | `/api/students/me/education` | STUDENT | Get own education records |
+| POST | `/api/students/me/education/:educationId/documents` | STUDENT | Upload document for own education |
+
+### FPC / ADMIN student operations
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/students` | FPC, ADMIN | List students |
+| POST | `/api/students` | FPC, ADMIN | Create student record |
+| GET | `/api/students/:id` | FPC, ADMIN | Get student by ID |
+| PATCH | `/api/students/:id/restricted` | FPC, ADMIN | Update restricted student information |
+| PATCH | `/api/students/:id/field-policy` | FPC, ADMIN | Update student field policy |
+| PATCH | `/api/students/:id/education/:educationId/verify` | FPC, ADMIN | Verify student education |
+| PATCH | `/api/students/:id/documents/:documentId/verify` | FPC, ADMIN | Verify student document |
+| GET | `/api/students/:id/audit-logs` | FPC, ADMIN | Get student audit logs |
+
+---
+
+## 5. Education Module
+
+Base path: `/api/education`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| POST | `/api/education` | STUDENT, ADMIN | Create education record |
+| GET | `/api/education` | STUDENT, FPC, ADMIN | List education records |
+| GET | `/api/education/student/:studentId` | STUDENT, FPC, ADMIN | Get education records by student |
+| GET | `/api/education/student/:studentId/gaps` | STUDENT, FPC, ADMIN | Calculate education gaps |
+| GET | `/api/education/:id` | STUDENT, FPC, ADMIN | Get education record by ID |
+| PUT | `/api/education/:id` | STUDENT, ADMIN | Update education record |
+| DELETE | `/api/education/:id` | STUDENT, ADMIN | Delete education record |
+| PATCH | `/api/education/:id/verify` | FPC, ADMIN | Verify or reset education verification |
+| PATCH | `/api/education/:id/lock` | FPC, ADMIN | Lock or unlock education record |
+
+**Security rules:**
+- New education records always start with `PENDING` verification status.
+- New education records always start unlocked.
+- Direct verification and locking through ordinary creation are prohibited.
+- Verification and lock state changes must use their dedicated endpoints.
+
+---
+
+## 6. Semester Results Module
+
+Base path: `/api/semester-results`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| POST | `/api/semester-results` | STUDENT, ADMIN | Create semester result |
+| POST | `/api/semester-results/bulk` | STUDENT, ADMIN | Bulk upsert semester results |
+| GET | `/api/semester-results/education/:educationId` | STUDENT, FPC, ADMIN | Get semester results by education |
+| GET | `/api/semester-results/:id` | STUDENT, FPC, ADMIN | Get semester result by ID |
+| PUT | `/api/semester-results/:id` | STUDENT, ADMIN | Update semester result |
+| DELETE | `/api/semester-results/:id` | STUDENT, ADMIN | Delete semester result |
+
+---
+
+## 7. Documents Module
+
+Base path: `/api/documents`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| POST | `/api/documents` | STUDENT, ADMIN | Create/upload document |
+| GET | `/api/documents` | STUDENT, FPC, ADMIN | List documents |
+| GET | `/api/documents/education/:educationId` | STUDENT, FPC, ADMIN | Get documents by education |
+| GET | `/api/documents/semester/:semesterResultId` | STUDENT, FPC, ADMIN | Get documents by semester result |
+| GET | `/api/documents/student/:studentId` | STUDENT, FPC, ADMIN | Get documents by student |
+| GET | `/api/documents/:id` | STUDENT, FPC, ADMIN | Get document metadata |
+| PUT | `/api/documents/:id` | STUDENT, ADMIN | Update document metadata |
+| DELETE | `/api/documents/:id` | STUDENT, ADMIN | Delete document |
+
+**Security:** Document access is additionally restricted by ownership and college-level authorization in the service/controller layer.
+
+---
+
+## 8. Profile Change Requests
+
+Base path: `/api/profile-requests`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| POST | `/api/profile-requests` | STUDENT | Submit profile change request |
+| GET | `/api/profile-requests/me` | STUDENT | List own change requests |
+| GET | `/api/profile-requests` | FPC, ADMIN | List change requests for review |
+| GET | `/api/profile-requests/:id` | STUDENT, FPC, ADMIN | Get change request by ID |
+| PATCH | `/api/profile-requests/:id/review` | FPC, ADMIN | Approve or reject change request |
+
+**Upload:** The create endpoint supports an optional supporting document through multipart form data.
+
+---
+
+## 9. Identity Verification
+
+Base path: `/api/identity-verification`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/identity-verification/status` | STUDENT | Get verification status |
+| POST | `/api/identity-verification/start` | STUDENT | Start identity verification |
+| POST | `/api/identity-verification/:sessionId/complete` | STUDENT | Complete verification where the configured provider/environment permits this route |
+| POST | `/api/identity-verification/:sessionId/cancel` | STUDENT, ADMIN | Cancel verification session |
+
+**Important:** The completion route is conditional. Mock-provider completion is restricted to development and test environments. Do not assume it is available in production.
+
+---
+
+## 10. Companies
+
+Base path: `/api/companies`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/companies` | Authenticated | List companies |
+| GET | `/api/companies/:id` | Authenticated | Get company details |
+
+---
+
+## 11. Placement Statistics
+
+Base path: `/api/placements`
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/placements/stats` | Authenticated | Get placement statistics |
+
+---
+
+## 12. Protected File Downloads
+
+These routes are outside the `/api` prefix.
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/uploads/profile-photos/:filename` | Public | Serve profile photo |
+| GET | `/uploads/documents/:filename` | Authenticated | Download education documents |
+| GET | `/uploads/change-requests/:filename` | Authenticated | Download supporting documents |
+
+**Security:**
+- Student document downloads are restricted to the student's own records.
+- FPC/ADMIN downloads are restricted by college access.
+- Protected downloads validate safe storage paths, reject symbolic links and reject invalid file types.
+
+---
+
+## 13. Authentication & Authorization Notes
+
+1. Protected API requests must include a valid JWT access token.
+2. Routes marked STUDENT, FPC or ADMIN enforce their respective role restrictions.
+3. Some endpoints also apply resource ownership and college-level checks.
+4. A valid role alone does not guarantee access to another student's resource.
+5. File download routes for documents and change requests require authentication.
+
+---
+
+## 14. Important Integration Notes for Frontend
+
+- Use the configured backend URL, defaulting to `http://localhost:5001`.
+- Use `/api` as the API prefix for normal backend endpoints.
+- Use `Authorization: Bearer <accessToken>` for authenticated requests.
+- Use JSON for normal requests and multipart form data for file uploads.
+- The profile photo route is public; education and change-request document downloads are protected.
+- Use the actual API response returned by each controller when implementing frontend response handling.
+
+---
+
+**Documentation source:** Backend Express route definitions, route registration, middleware and environment configuration.
