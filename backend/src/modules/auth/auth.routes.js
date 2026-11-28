@@ -7,9 +7,16 @@ const {
   changePasswordRateLimiter
 } = require("../../middleware/rate-limit.middleware");
 const authController = require("./auth.controller");
-const { loginSchema, changePasswordSchema } = require("./auth.validation");
+const { loginSchema, changePasswordSchema, registerSchema } = require("./auth.validation");
 
 const router = express.Router();
+
+router.post(
+  "/register",
+  loginIpRateLimiter,
+  validate(registerSchema),
+  authController.register
+);
 
 router.post(
   "/login",

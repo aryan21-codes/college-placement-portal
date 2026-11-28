@@ -10,7 +10,6 @@ const PROFILE_FIELDS = [
   "COLLEGE",
   "PHONE_NUMBER",
   "PRIMARY_EMAIL",
-  "PERSONAL_EMAIL",
   "PROFILE_PHOTO"
 ];
 
@@ -151,12 +150,6 @@ const updateOwnProfileSchema = {
         .trim()
         .regex(phoneRegex, "Phone number must be 10 to 15 digits (optional leading +)")
         .optional(),
-      personalEmail: z
-        .string()
-        .trim()
-        .email("Valid personal email is required")
-        .transform((val) => val.toLowerCase())
-        .optional(),
       primaryEmail: z
         .string()
         .trim()
@@ -189,8 +182,8 @@ const createStudentSchema = {
     name: z.string().trim().min(2).max(120),
     branch: z.string().trim().min(2).max(50),
     department: z.string().trim().min(2).max(50).optional(),
-    batch: z.coerce.number().int().min(2000).max(2100),
-    cgpa: z.coerce.number().min(0).max(10),
+    batch: z.coerce.number().int().min(2000).max(2100).nullable().optional(),
+    cgpa: z.coerce.number().min(0).max(10).nullable().optional(),
     collegeId: z.string().uuid("Valid collegeId is required").optional(),
     dateOfBirth: z
       .string()
@@ -204,12 +197,6 @@ const createStudentSchema = {
       .refine((val) => ALLOWED_GENDERS.includes(val), `Gender must be one of: ${ALLOWED_GENDERS.join(", ")}`)
       .optional(),
     phoneNumber: z.string().trim().regex(phoneRegex).optional(),
-    personalEmail: z
-      .string()
-      .trim()
-      .email()
-      .transform((val) => val.toLowerCase())
-      .optional(),
     admissionYear: z.coerce.number().int().min(1990).max(2100).optional(),
     currentSemester: z.coerce.number().int().min(1).max(12).optional()
   })
@@ -247,8 +234,8 @@ const restrictedEditSchema = {
         .optional(),
       branch: z.string().trim().min(2).max(50).optional(),
       department: z.string().trim().min(2).max(50).optional(),
-      batch: z.coerce.number().int().min(2000).max(2100).optional(),
-      cgpa: z.coerce.number().min(0).max(10).optional(),
+      batch: z.coerce.number().int().min(2000).max(2100).nullable().optional(),
+      cgpa: z.coerce.number().min(0).max(10).nullable().optional(),
       admissionYear: z.coerce.number().int().min(1990).max(2100).optional(),
       currentSemester: z.coerce.number().int().min(1).max(12).optional(),
       reason: z
@@ -303,7 +290,7 @@ const updateFieldPolicySchema = {
 const requestContactVerificationSchema = {
   body: z
     .object({
-      fieldName: z.enum(["PHONE_NUMBER", "PERSONAL_EMAIL"])
+      fieldName: z.enum(["PHONE_NUMBER"])
     })
     .strict()
 };
@@ -311,7 +298,7 @@ const requestContactVerificationSchema = {
 const resendContactVerificationSchema = {
   body: z
     .object({
-      fieldName: z.enum(["PHONE_NUMBER", "PERSONAL_EMAIL"])
+      fieldName: z.enum(["PHONE_NUMBER"])
     })
     .strict()
 };
@@ -319,7 +306,7 @@ const resendContactVerificationSchema = {
 const confirmContactVerificationSchema = {
   body: z
     .object({
-      fieldName: z.enum(["PHONE_NUMBER", "PERSONAL_EMAIL"]),
+      fieldName: z.enum(["PHONE_NUMBER"]),
       otp: z
         .string({
           required_error: "OTP is required",
@@ -334,7 +321,7 @@ const confirmContactVerificationSchema = {
 const getContactVerificationStatusSchema = {
   query: z
     .object({
-      fieldName: z.enum(["PHONE_NUMBER", "PERSONAL_EMAIL"]).optional()
+      fieldName: z.enum(["PHONE_NUMBER"]).optional()
     })
     .strict()
 };

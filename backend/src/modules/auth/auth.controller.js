@@ -17,8 +17,14 @@ const changePassword = asyncHandler(async (req, res) => {
   return ApiResponse.ok(res, "Password changed successfully", result);
 });
 
+const register = asyncHandler(async (req, res) => {
+  const result = await authService.registerStudent(req.validated.body);
+  return ApiResponse.created(res, "Student registration successful", result);
+});
+
 module.exports = {
   login,
   getMe,
-  changePassword
+  changePassword,
+  register
 };

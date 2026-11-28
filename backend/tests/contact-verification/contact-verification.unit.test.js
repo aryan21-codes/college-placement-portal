@@ -43,6 +43,7 @@ const {
 const COLLEGE_ID = "11111111-1111-4111-8111-111111111111";
 const STUDENT_USER_ID = "33333333-3333-4333-8333-333333333333";
 const OTHER_USER_ID = "99999999-9999-4999-8999-999999999999";
+const OTHER_STUDENT_ID = "88888888-8888-4888-8888-888888888888";
 const STUDENT_ID = "44444444-4444-4444-8444-444444444444";
 const SECRET_A = "unit-test-otp-hmac-secret-at-least-32-chars!";
 const SECRET_B = "different-otp-hmac-secret-at-least-32-chars!";
@@ -95,7 +96,6 @@ function createInMemoryOtpPrisma(overrides = {}) {
       id: STUDENT_ID,
       userId: STUDENT_USER_ID,
       phoneNumber: "+919876543210",
-      personalEmail: "rahul.personal@gmail.com",
       user: {
         id: STUDENT_USER_ID,
         email: "rahul@example.com",
@@ -238,22 +238,22 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
     const hash = hashOtp({
       otp: "004819",
       userId: STUDENT_USER_ID,
-      purpose: "PERSONAL_EMAIL_VERIFICATION",
-      target: "  Rahul.Personal@GMAIL.COM ",
+      purpose: "PHONE_VERIFICATION",
+      target: "  +919876543210 ",
       secret: SECRET_A
     });
 
     assert.match(hash, /^[a-f0-9]{64}$/);
     assert.notEqual(hash, "004819");
 
-    // Matches with canonicalized target email
+    // Matches with canonicalized target phone
     assert.equal(
       verifyOtpHash({
         otp: "004819",
         storedHash: hash,
         userId: STUDENT_USER_ID,
-        purpose: "PERSONAL_EMAIL_VERIFICATION",
-        target: "rahul.personal@gmail.com",
+        purpose: "PHONE_VERIFICATION",
+        target: "+919876543210",
         secret: SECRET_A
       }),
       true
@@ -265,8 +265,8 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
         otp: "004818",
         storedHash: hash,
         userId: STUDENT_USER_ID,
-        purpose: "PERSONAL_EMAIL_VERIFICATION",
-        target: "rahul.personal@gmail.com",
+        purpose: "PHONE_VERIFICATION",
+        target: "+919876543210",
         secret: SECRET_A
       }),
       false
@@ -276,8 +276,19 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
         otp: "004819",
         storedHash: hash,
         userId: OTHER_USER_ID,
-        purpose: "PERSONAL_EMAIL_VERIFICATION",
-        target: "rahul.personal@gmail.com",
+        purpose: "PHONE_VERIFICATION",
+        target: "+919876543210",
+        secret: SECRET_A
+      }),
+      false
+    );
+    assert.equal(
+      verifyOtpHash({
+        otp: "004819",
+        storedHash: hash,
+        userId: STUDENT_USER_ID,
+        purpose: "UNKNOWN_PURPOSE",
+        target: "+919876543210",
         secret: SECRET_A
       }),
       false
@@ -288,7 +299,7 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
         storedHash: hash,
         userId: STUDENT_USER_ID,
         purpose: "PHONE_VERIFICATION",
-        target: "rahul.personal@gmail.com",
+        target: "+919876500000",
         secret: SECRET_A
       }),
       false
@@ -298,19 +309,8 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
         otp: "004819",
         storedHash: hash,
         userId: STUDENT_USER_ID,
-        purpose: "PERSONAL_EMAIL_VERIFICATION",
-        target: "other@gmail.com",
-        secret: SECRET_A
-      }),
-      false
-    );
-    assert.equal(
-      verifyOtpHash({
-        otp: "004819",
-        storedHash: hash,
-        userId: STUDENT_USER_ID,
-        purpose: "PERSONAL_EMAIL_VERIFICATION",
-        target: "rahul.personal@gmail.com",
+        purpose: "PHONE_VERIFICATION",
+        target: "+919876543210",
         secret: SECRET_B
       }),
       false
@@ -320,8 +320,8 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
         otp: "004819",
         storedHash: "not-hex",
         userId: STUDENT_USER_ID,
-        purpose: "PERSONAL_EMAIL_VERIFICATION",
-        target: "rahul.personal@gmail.com",
+        purpose: "PHONE_VERIFICATION",
+        target: "+919876543210",
         secret: SECRET_A
       }),
       false
@@ -331,8 +331,7 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
     const rlDigest = hashRateLimitKey("user:123:+919876543210", SECRET_A);
     assert.match(rlDigest, /^[a-f0-9]{64}$/);
     assert.equal(maskContactTarget("PHONE_VERIFICATION", "+919876543210"), "*********3210");
-    assert.equal(maskContactTarget("PERSONAL_EMAIL_VERIFICATION", "rahul.personal@gmail.com"), "ra***@gmail.com");
-    assert.equal(normalizeOtpTarget("PERSONAL_EMAIL_VERIFICATION", " Rahul@GMAIL.com "), "rahul@gmail.com");
+    assert.equal(normalizeOtpTarget("PHONE_VERIFICATION", " +919876543210 "), "+919876543210");
   });
 
   it("enforces OTP_HASH_SECRET, EMAIL_PROVIDER, and SMS_PROVIDER fail-closed configuration and dev/test mock restrictions", () => {
@@ -769,7 +768,7 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
       otpResendCooldownSeconds: 60,
       otpMaxResends: 2,
       otpResendWindowSeconds: 3600,
-      logger: { error: () => {} }
+      logger: { error: () => { } }
     });
 
     // 1. Issue SMS OTP -> plaintext stored nowhere in DB or API response
@@ -816,19 +815,27 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
     );
     assert.equal(db.state.challenges[1].status, "MAX_ATTEMPTS_EXCEEDED");
 
-    // 5. Expired OTP rejected even if correct code submitted
-    await service.issueContactOtp(actor, "PERSONAL_EMAIL", { ipAddress: "10.0.0.2" });
-    const emailChallenge = db.state.challenges[2];
-    const validEmailOtp = getLastDeliveredEmailOtpForTest("rahul.personal@gmail.com").otp;
-    emailChallenge.expiresAt = new Date(Date.now() - 1000);
+    // 5. Obsolete PERSONAL_EMAIL field rejected
     await assert.rejects(
-      () => service.confirmContactOtp(actor, { fieldName: "PERSONAL_EMAIL", otp: validEmailOtp }),
+      () => service.issueContactOtp(actor, "PERSONAL_EMAIL", { ipAddress: "10.0.0.2" }),
+      (err) => err.statusCode === 400 && err.code === "INVALID_CONTACT_FIELD"
+    );
+
+    // 6. Expired OTP rejected even if correct code submitted (using second phone actor)
+    const actorB = { id: OTHER_USER_ID, role: "STUDENT", studentId: OTHER_STUDENT_ID };
+    db.state.student = { ...db.state.student, id: OTHER_STUDENT_ID, userId: OTHER_USER_ID, phoneNumber: "+919876599999" };
+    await service.issueContactOtp(actorB, "PHONE_NUMBER", { ipAddress: "10.0.0.2" });
+    const phoneChallenge = db.state.challenges[2];
+    const validPhoneOtp = getLastDeliveredSmsOtpForTest("+919876599999").otp;
+    phoneChallenge.expiresAt = new Date(Date.now() - 1000);
+    await assert.rejects(
+      () => service.confirmContactOtp(actorB, { fieldName: "PHONE_NUMBER", otp: validPhoneOtp }),
       (err) => err.statusCode === 400 && err.code === "OTP_EXPIRED"
     );
-    assert.equal(emailChallenge.status, "EXPIRED");
+    assert.equal(phoneChallenge.status, "EXPIRED");
 
-    // 6. Delivery provider failure marks challenge DELIVERY_FAILED (never left PENDING/usable)
-    emailChallenge.lastSentAt = new Date(Date.now() - 65000);
+    // 7. Delivery provider failure marks challenge DELIVERY_FAILED (never left PENDING/usable)
+    phoneChallenge.lastSentAt = new Date(Date.now() - 65000);
     const failingService = createContactVerificationService({
       prisma: db,
       emailProvider: new MockEmailDeliveryProvider({ nodeEnv: "test", shouldFail: true }),
@@ -836,11 +843,11 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
       rateLimiter: createMemoryRateLimiter(),
       nodeEnv: "test",
       otpHashSecret: SECRET_A,
-      logger: { error: () => {} }
+      logger: { error: () => { } }
     });
     await assert.rejects(
-      () => failingService.issueContactOtp(actor, "PERSONAL_EMAIL", { ipAddress: "10.0.0.3" }),
-      (err) => err.statusCode === 503 && err.code === "EMAIL_DELIVERY_FAILED"
+      () => failingService.issueContactOtp(actorB, "PHONE_NUMBER", { ipAddress: "10.0.0.3" }),
+      (err) => err.statusCode === 503 && err.code === "SMS_DELIVERY_FAILED"
     );
     const failedChallenge = db.state.challenges[db.state.challenges.length - 1];
     assert.equal(failedChallenge.status, "DELIVERY_FAILED");
@@ -849,8 +856,8 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
 
     // Verify zero plaintext OTPs or otpHashes were ever recorded in AuditLog!
     const allAuditsJson = JSON.stringify(db.state.audits);
-    assert.ok(!allAuditsJson.includes(validEmailOtp));
-    assert.ok(!allAuditsJson.includes(emailChallenge.otpHash));
+    assert.ok(!allAuditsJson.includes(validPhoneOtp));
+    assert.ok(!allAuditsJson.includes(phoneChallenge.otpHash));
   });
 
   it("blocks runtime mock delivery in non-dev/non-test environments and rejects invalid targets/ownership over HTTP", async () => {
@@ -1117,11 +1124,16 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
       apiKey: "secret-sms-token",
       senderId: "PLCMNT",
       timeoutMs: 2000,
-      fetchImpl: async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: "gw-sms-1002" })
-      })
+      fetchImpl: async (_url, init) => {
+        const parsed = JSON.parse(init.body);
+        const match = (parsed.message || parsed.text || "").match(/\b\d{6}\b/);
+        if (match) capturedOtps.push(match[0]);
+        return {
+          ok: true,
+          status: 202,
+          json: async () => ({ messageId: "gw-accept-1001" })
+        };
+      }
     });
 
     const httpService = createContactVerificationService({
@@ -1132,10 +1144,10 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
       nodeEnv: "production",
       otpHashSecret: SECRET_A,
       otpResendCooldownSeconds: 1,
-      logger: { error: () => {} }
+      logger: { error: () => { } }
     });
 
-    const accepted = await httpService.issueContactOtp(actor, "PERSONAL_EMAIL", { ipAddress: "10.0.0.10" });
+    const accepted = await httpService.issueContactOtp(actor, "PHONE_NUMBER", { ipAddress: "10.0.0.10" });
     assert.equal(accepted.providerAccepted, true);
     assert.equal(accepted.acceptanceStatus, "GATEWAY_ACCEPTED");
     assert.equal(accepted.recipientDeliveryConfirmed, false);
@@ -1150,7 +1162,7 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
 
     // 5. Accepted challenge is eligible for OTP verification even when deliveredAt is null
     const confirmAccepted = await httpService.confirmContactOtp(actor, {
-      fieldName: "PERSONAL_EMAIL",
+      fieldName: "PHONE_NUMBER",
       otp: capturedOtps[0]
     });
     assert.equal(confirmAccepted.challengeId, accepted.challengeId);
@@ -1185,8 +1197,10 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
       rateLimiter,
       nodeEnv: "production",
       otpHashSecret: SECRET_A,
-      logger: { error: () => {} }
+      logger: { error: () => { } }
     });
+
+    db.state.challenges[0].lastSentAt = new Date(Date.now() - 65000);
 
     await assert.rejects(
       () => failingHttpService.issueContactOtp(actor, "PHONE_NUMBER"),

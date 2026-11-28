@@ -6,6 +6,7 @@ const {
   uploadEducationDocument,
   uploadProfilePhoto
 } = require("../../middleware/upload.middleware");
+const { createSectionRouter } = require("../profile-sections/profile-sections.routes");
 const studentController = require("./student.controller");
 const {
   studentIdParamSchema,
@@ -81,6 +82,11 @@ router.post(
   validate(uploadDocumentValidationSchema),
   studentController.uploadOwnEducationDocument
 );
+
+// Student Profile Sections: Technical Skills, Languages & Subjects
+router.use("/me/skills", createSectionRouter("skills"));
+router.use("/me/languages", createSectionRouter("languages"));
+router.use("/me/subjects", createSectionRouter("subjects"));
 
 // FPC / Admin routes
 router.get(

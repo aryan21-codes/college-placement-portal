@@ -1247,7 +1247,7 @@ function createContactVerificationService({
   }
 
   /**
-   * Revokes any pending OTP challenges inside an existing transaction when a student changes phone/personalEmail.
+   * Revokes any pending OTP challenges inside an existing transaction when a student changes phone number.
    */
   async function revokePendingChallengesForField(tx, { userId, fieldName, reason = "TARGET_CONTACT_CHANGED" }) {
     const config = getContactConfigOrThrow(fieldName);
