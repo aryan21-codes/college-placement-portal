@@ -9,12 +9,7 @@
                     "test":  "node --test tests/auth/auth.test.js tests/auth/register.test.js tests/middleware/middleware.test.js tests/students/student.test.js tests/profile-requests/request.test.js tests/identity-verification/identity-verification.unit.test.js tests/contact-verification/contact-verification.unit.test.js",
                     "test:integration": "node --test --test-concurrency=1 tests/identity-verification/identity-verification.integration.test.js tests/contact-verification/contact-verification.integration.test.js tests/modules/modules123.integration.test.js tests/import/import-dummy-students.integration.test.js tests/profile-sections/profile-sections.integration.test.js",
                     "otp:cleanup":  "node scripts/cleanup-otp.js",
-<<<<<<< HEAD
-                    "test:modules":  "node --test tests/education/education.test.js tests/semester-results/semester.test.js tests/documents/document.test.js tests/work-experience/work-experience.test.js tests/work-experience/work-experience.http.test.js",
-=======
-                    "test:modules": "node --test tests/education/education.test.js tests/semester-results/semester.test.js tests/documents/document.test.js tests/company-placement/company-placement.test.js tests/applications/application.test.js tests/profile-sections/profile-sections.test.js",
->>>>>>> e6958904cd2adb19fab9c9e39b9eb8b4203ec830
-                    "test:all":  "npm test \u0026\u0026 npm run test:modules \u0026\u0026 npm run test:integration"
+"test:modules":  "node --test tests/education/education.test.js tests/semester-results/semester.test.js tests/documents/document.test.js tests/work-experience/work-experience.test.js tests/work-experience/work-experience.http.test.js tests/education/education.test.js tests/semester-results/semester.test.js tests/documents/document.test.js tests/company-placement/company-placement.test.js tests/applications/application.test.js tests/profile-sections/profile-sections.test.js",                    "test:all":  "npm test \u0026\u0026 npm run test:modules \u0026\u0026 npm run test:integration"
                 },
     "prisma":  {
                    "seed":  "node prisma/seed.js"
