@@ -92,11 +92,13 @@ describe(
           where: { id: s.id },
           data: {
             identityVerified: false,
-            phoneNumber: s.id === rahulStudent.id ? "+919876543210" : "+919876543211"
+            phoneNumber: s.id === rahulStudent.id ? "+919876543210" : "+919876543211",
+            personalEmail:
+              s.id === rahulStudent.id ? "rahul.personal@gmail.com" : "priya.personal@gmail.com"
           }
         });
 
-        for (const fieldName of ["PHONE_NUMBER"]) {
+        for (const fieldName of ["PHONE_NUMBER", "PERSONAL_EMAIL"]) {
           await prisma.profileFieldStatus.upsert({
             where: { studentId_fieldName: { studentId: s.id, fieldName } },
             update: {
@@ -182,14 +184,29 @@ describe(
       assert.equal(phoneConfirm.body.data.fields.PHONE_NUMBER.isLocked, false);
       assert.equal(phoneConfirm.body.data.fields.PHONE_NUMBER.verificationSource, "PHONE_OTP");
 
-      // 2. Reject obsolete PERSONAL_EMAIL verification request
+      // 2. Personal email verification (enabling personal email login)
       const emailReq = await request(app)
         .post("/api/students/me/verification/request")
         .set("Authorization", `Bearer ${rahulToken}`)
         .send({ fieldName: "PERSONAL_EMAIL" });
 
-      assert.equal(emailReq.status, 400);
-      assert.equal(emailReq.body.error.code, "VALIDATION_ERROR");
+      assert.equal(emailReq.status, 200);
+      assert.equal(emailReq.body.data.devOtp, undefined);
+      const emailMsg = getLastDeliveredEmailOtpForTest("rahul.personal@gmail.com");
+      assert.ok(emailMsg);
+
+      const emailConfirm = await request(app)
+        .post("/api/students/me/verification/confirm")
+        .set("Authorization", `Bearer ${rahulToken}`)
+        .send({ fieldName: "PERSONAL_EMAIL", otp: emailMsg.otp });
+      assert.equal(emailConfirm.status, 200);
+      assert.equal(emailConfirm.body.data.fields.PERSONAL_EMAIL.isVerified, true);
+      assert.equal(emailConfirm.body.data.fields.PERSONAL_EMAIL.verificationSource, "EMAIL_OTP");
+
+      const loginRes = await request(app)
+        .post("/api/auth/login")
+        .send({ email: "rahul.personal@gmail.com", password: "demo_password_1" });
+      assert.equal(loginRes.status, 200);
     });
 
     it("3, 4 & 5. tracks incorrect OTPs, rejects expired OTPs, and enforces max attempts in PostgreSQL", async () => {
@@ -227,28 +244,28 @@ describe(
       assert.equal(validAfterLock.status, 429);
       assert.equal(validAfterLock.body.error.code, "OTP_MAX_ATTEMPTS_EXCEEDED");
 
-      // 4: Expired OTP test on Priya's PHONE_NUMBER
-      const priyaReq = await request(app)
+      // 4: Expired OTP test on PERSONAL_EMAIL
+      const emailReq = await request(app)
         .post("/api/students/me/verification/request")
-        .set("Authorization", `Bearer ${priyaToken}`)
-        .send({ fieldName: "PHONE_NUMBER" });
-      const priyaChalId = priyaReq.body.data.challengeId;
-      const validPriyaOtp = getLastDeliveredSmsOtpForTest("+919876543211").otp;
+        .set("Authorization", `Bearer ${rahulToken}`)
+        .send({ fieldName: "PERSONAL_EMAIL" });
+      const emailChalId = emailReq.body.data.challengeId;
+      const validEmailOtp = getLastDeliveredEmailOtpForTest("rahul.personal@gmail.com").otp;
 
       await prisma.contactVerificationChallenge.update({
-        where: { id: priyaChalId },
+        where: { id: emailChalId },
         data: { expiresAt: new Date(Date.now() - 5000) }
       });
 
       const expiredConfirm = await request(app)
         .post("/api/students/me/verification/confirm")
-        .set("Authorization", `Bearer ${priyaToken}`)
-        .send({ fieldName: "PHONE_NUMBER", otp: validPriyaOtp });
+        .set("Authorization", `Bearer ${rahulToken}`)
+        .send({ fieldName: "PERSONAL_EMAIL", otp: validEmailOtp });
       assert.equal(expiredConfirm.status, 400);
       assert.equal(expiredConfirm.body.error.code, "OTP_EXPIRED");
 
       const dbExpired = await prisma.contactVerificationChallenge.findUnique({
-        where: { id: priyaChalId }
+        where: { id: emailChalId }
       });
       assert.equal(dbExpired.status, "EXPIRED");
       const dbMaxed = await prisma.contactVerificationChallenge.findUnique({
@@ -360,33 +377,29 @@ describe(
       assert.equal(consumedAudits, 1);
 
       // 11: Concurrent incorrect attempts never bypass maxAttempts=5 in PostgreSQL
-      await prisma.contactVerificationChallenge.updateMany({
-        where: { userId: rahulUser.id },
-        data: { lastSentAt: new Date(Date.now() - 65000), status: "MAX_ATTEMPTS_EXCEEDED" }
-      });
-      const phoneReq = await request(app)
+      const emailReq = await request(app)
         .post("/api/students/me/verification/request")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ fieldName: "PHONE_NUMBER" });
-      assert.equal(phoneReq.status, 200);
-      const validPhoneOtp = getLastDeliveredSmsOtpForTest("+919876543210").otp;
-      const wrongPhoneOtp = validPhoneOtp === "000001" ? "000002" : "000001";
+        .send({ fieldName: "PERSONAL_EMAIL" });
+      assert.equal(emailReq.status, 200);
+      const validEmailOtp = getLastDeliveredEmailOtpForTest("rahul.personal@gmail.com").otp;
+      const wrongEmailOtp = validEmailOtp === "000001" ? "000002" : "000001";
 
       const concurrentWrong = await Promise.all(
         Array.from({ length: 8 }, () =>
           request(app)
             .post("/api/students/me/verification/confirm")
             .set("Authorization", `Bearer ${rahulToken}`)
-            .send({ fieldName: "PHONE_NUMBER", otp: wrongPhoneOtp })
+            .send({ fieldName: "PERSONAL_EMAIL", otp: wrongEmailOtp })
         )
       );
       assert.ok(concurrentWrong.every((r) => r.status === 400 || r.status === 429));
 
-      const dbPhoneChallenge = await prisma.contactVerificationChallenge.findUnique({
-        where: { id: phoneReq.body.data.challengeId }
+      const dbEmailChallenge = await prisma.contactVerificationChallenge.findUnique({
+        where: { id: emailReq.body.data.challengeId }
       });
-      assert.equal(dbPhoneChallenge.attempts, 5);
-      assert.equal(dbPhoneChallenge.status, "MAX_ATTEMPTS_EXCEEDED");
+      assert.equal(dbEmailChallenge.attempts, 5);
+      assert.equal(dbEmailChallenge.status, "MAX_ATTEMPTS_EXCEEDED");
 
       // 12: Concurrent OTP issuance leaves strictly 1 PENDING challenge for Priya
       const concurrentIssue = await Promise.all(
@@ -451,59 +464,54 @@ describe(
       assert.equal(mismatchRes.status, 400);
       assert.equal(mismatchRes.body.error.code, "OTP_VALUE_MISMATCH");
 
-      // 15. Verify phone number, issue new OTP, change phoneNumber via profile API -> resets verification & revokes pending OTP
+      // 15. Verify personal email, issue new OTP, change personalEmail via profile API -> resets verification & revokes pending OTP
       await prisma.profileFieldStatus.update({
-        where: { studentId_fieldName: { studentId: rahulStudent.id, fieldName: "PHONE_NUMBER" } },
-        data: { isVerified: true, verificationSource: "PHONE_OTP" }
+        where: { studentId_fieldName: { studentId: rahulStudent.id, fieldName: "PERSONAL_EMAIL" } },
+        data: { isVerified: true, verificationSource: "EMAIL_OTP" }
       });
 
-      await prisma.contactVerificationChallenge.updateMany({
-        where: { userId: rahulUser.id },
-        data: { lastSentAt: new Date(Date.now() - 65000) }
-      });
-
-      const phoneReqBeforeEdit = await request(app)
+      const emailReqBeforeEdit = await request(app)
         .post("/api/students/me/verification/request")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ fieldName: "PHONE_NUMBER" });
-      assert.equal(phoneReqBeforeEdit.status, 200);
-      const oldPhoneOtp = getLastDeliveredSmsOtpForTest("+919876543210").otp;
+        .send({ fieldName: "PERSONAL_EMAIL" });
+      assert.equal(emailReqBeforeEdit.status, 200);
+      const oldEmailOtp = getLastDeliveredEmailOtpForTest("rahul.personal@gmail.com").otp;
 
       const patchProfile = await request(app)
         .patch("/api/students/me/profile")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ phoneNumber: "+919876500000" });
+        .send({ personalEmail: "rahul.changed@gmail.com" });
       assert.equal(patchProfile.status, 200);
-      assert.equal(patchProfile.body.data.fields.PHONE_NUMBER.isVerified, false);
-      assert.equal(patchProfile.body.data.fields.PHONE_NUMBER.verificationSource, "NONE");
+      assert.equal(patchProfile.body.data.fields.PERSONAL_EMAIL.isVerified, false);
+      assert.equal(patchProfile.body.data.fields.PERSONAL_EMAIL.verificationSource, "NONE");
 
       const revokedChallenge = await prisma.contactVerificationChallenge.findUnique({
-        where: { id: phoneReqBeforeEdit.body.data.challengeId }
+        where: { id: emailReqBeforeEdit.body.data.challengeId }
       });
       assert.equal(revokedChallenge.status, "REVOKED");
 
-      // Old OTP cannot verify the newly updated phone number
-      const oldOtpOnNewPhone = await request(app)
+      // Old OTP cannot verify the newly updated personal email
+      const oldOtpOnNewEmail = await request(app)
         .post("/api/students/me/verification/confirm")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ fieldName: "PHONE_NUMBER", otp: oldPhoneOtp });
-      assert.equal(oldOtpOnNewPhone.status, 400);
-      assert.equal(oldOtpOnNewPhone.body.error.code, "OTP_VALUE_MISMATCH");
+        .send({ fieldName: "PERSONAL_EMAIL", otp: oldEmailOtp });
+      assert.equal(oldOtpOnNewEmail.status, 400);
+      assert.equal(oldOtpOnNewEmail.body.error.code, "OTP_VALUE_MISMATCH");
 
-      // New OTP verifies the changed phone number immediately (different target is not blocked by old target cooldown)
-      const newPhoneReq = await request(app)
+      // New OTP verifies the changed personal email immediately (different target is not blocked by old target cooldown)
+      const newEmailReq = await request(app)
         .post("/api/students/me/verification/request")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ fieldName: "PHONE_NUMBER" });
-      assert.equal(newPhoneReq.status, 200);
-      const newPhoneOtp = getLastDeliveredSmsOtpForTest("+919876500000").otp;
+        .send({ fieldName: "PERSONAL_EMAIL" });
+      assert.equal(newEmailReq.status, 200);
+      const newEmailOtp = getLastDeliveredEmailOtpForTest("rahul.changed@gmail.com").otp;
 
       const confirmNew = await request(app)
         .post("/api/students/me/verification/confirm")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ fieldName: "PHONE_NUMBER", otp: newPhoneOtp });
+        .send({ fieldName: "PERSONAL_EMAIL", otp: newEmailOtp });
       assert.equal(confirmNew.status, 200);
-      assert.equal(confirmNew.body.data.fields.PHONE_NUMBER.isVerified, true);
+      assert.equal(confirmNew.body.data.fields.PERSONAL_EMAIL.isVerified, true);
     });
 
     it("16, 17, 18 & 19. handles delivery failure, mid-tx rollback, clean audit logs without secrets, and production mock guards", async () => {
@@ -515,7 +523,7 @@ describe(
         emailProvider: new MockEmailDeliveryProvider({ nodeEnv: "test", shouldFail: true }),
         smsProvider: new MockSmsDeliveryProvider({ nodeEnv: "test", shouldFail: true }),
         nodeEnv: "test",
-        logger: { error: () => { } }
+        logger: { error: () => {} }
       });
       await assert.rejects(
         () => failingDeliveryService.issueContactOtp(actor, "PHONE_NUMBER", { ipAddress: "10.2.0.1" }),
@@ -746,7 +754,7 @@ describe(
       const concurrentSendFromIp = await Promise.all(
         Array.from({ length: 6 }, () =>
           rateService
-            .issueContactOtp(priyaActor, "PHONE_NUMBER", { ipAddress: "::ffff:10.9.9.9" })
+            .issueContactOtp(priyaActor, "PERSONAL_EMAIL", { ipAddress: "::ffff:10.9.9.9" })
             .then(
               () => 200,
               (err) => err.statusCode
@@ -756,22 +764,14 @@ describe(
       assert.ok(concurrentSendFromIp.includes(429));
 
       // IP-level confirm throttling (otp_confirm_ip): first 4 succeed/invalid, 5th hits 429
-      await prisma.otpRateLimitBucket.deleteMany({
-        where: { key: { startsWith: "otp_send" } }
-      });
-      await prisma.student.update({
-        where: { id: priyaStudent.id },
-        data: { phoneNumber: "+919876543211" }
-      });
-      await rateService.issueContactOtp(priyaActor, "PHONE_NUMBER", { ipAddress: "10.2.0.4" });
-      const otpSms = getLastDeliveredSmsOtpForTest("+919876543211")?.otp;
-      const badConfirmOtp = otpSms === "111111" ? "222222" : "111111";
+      const otpEmail = getLastDeliveredEmailOtpForTest("priya.personal@gmail.com")?.otp;
+      const badConfirmOtp = otpEmail === "111111" ? "222222" : "111111";
       for (let i = 0; i < 4; i++) {
         await assert.rejects(
           () =>
             rateService.confirmContactOtp(
               priyaActor,
-              { fieldName: "PHONE_NUMBER", otp: badConfirmOtp },
+              { fieldName: "PERSONAL_EMAIL", otp: badConfirmOtp },
               { ipAddress: "10.8.8.8" }
             ),
           (err) => err.statusCode === 400 && err.code === "INVALID_OTP"
@@ -781,7 +781,7 @@ describe(
         () =>
           rateService.confirmContactOtp(
             priyaActor,
-            { fieldName: "PHONE_NUMBER", otp: badConfirmOtp },
+            { fieldName: "PERSONAL_EMAIL", otp: badConfirmOtp },
             { ipAddress: "10.8.8.8" }
           ),
         (err) =>
@@ -798,7 +798,7 @@ describe(
         () =>
           rateService.confirmContactOtp(
             priyaActor,
-            { fieldName: "PHONE_NUMBER", otp: badConfirmOtp },
+            { fieldName: "PERSONAL_EMAIL", otp: badConfirmOtp },
             { ipAddress: "10.8.8.8" }
           ),
         (err) => err.statusCode === 429 && err.code === "OTP_MAX_ATTEMPTS_EXCEEDED"
@@ -817,7 +817,7 @@ describe(
           .post("/api/students/me/verification/confirm")
           .set("Authorization", `Bearer ${rahulToken}`)
           .set("X-Forwarded-For", `${spoofedLeftIps[attempt % spoofedLeftIps.length]}, 203.0.113.77`)
-          .send({ fieldName: "PHONE_NUMBER", otp: "123456" });
+          .send({ fieldName: "PERSONAL_EMAIL", otp: "123456" });
         if (res.status === 429 && res.body.error.code === "RATE_LIMIT_EXCEEDED") {
           assert.equal(
             res.headers["retry-after"],
@@ -872,9 +872,9 @@ describe(
           id: oldConsumedId,
           userId: rahulUser.id,
           studentId: rahulStudent.id,
-          purpose: "PHONE_VERIFICATION",
-          channel: "SMS",
-          target: "+919876543210",
+          purpose: "PERSONAL_EMAIL_VERIFICATION",
+          channel: "EMAIL",
+          target: "rahul.personal@gmail.com",
           otpHash: "old-consumed-hash",
           status: "CONSUMED",
           expiresAt: beyondRetention,
@@ -887,9 +887,9 @@ describe(
           id: recentExpiredId,
           userId: rahulUser.id,
           studentId: rahulStudent.id,
-          purpose: "PHONE_VERIFICATION",
-          channel: "SMS",
-          target: "+919876543210",
+          purpose: "PERSONAL_EMAIL_VERIFICATION",
+          channel: "EMAIL",
+          target: "rahul.personal@gmail.com",
           otpHash: "recent-expired-hash",
           status: "EXPIRED",
           expiresAt: withinRetention,
@@ -902,9 +902,9 @@ describe(
           id: oldPendingId,
           userId: priyaUser.id,
           studentId: priyaStudent.id,
-          purpose: "PHONE_VERIFICATION",
-          channel: "SMS",
-          target: "+919876543211",
+          purpose: "PERSONAL_EMAIL_VERIFICATION",
+          channel: "EMAIL",
+          target: "priya.personal@gmail.com",
           otpHash: "old-pending-hash",
           status: "PENDING",
           expiresAt: beyondRetention,
@@ -1006,7 +1006,7 @@ describe(
 
       const results = await Promise.all(
         Array.from({ length: 5 }, () =>
-          noCooldownService.issueContactOtp(actor, "PHONE_NUMBER", { ipAddress: "10.3.0.1" })
+          noCooldownService.issueContactOtp(actor, "PERSONAL_EMAIL", { ipAddress: "10.3.0.1" })
         )
       );
       assert.equal(results.length, 5);
@@ -1020,7 +1020,7 @@ describe(
       }
 
       const dbChallenges = await prisma.contactVerificationChallenge.findMany({
-        where: { userId: rahulUser.id, purpose: "PHONE_VERIFICATION" }
+        where: { userId: rahulUser.id, purpose: "PERSONAL_EMAIL_VERIFICATION" }
       });
       const activePending = dbChallenges.filter((c) => c.status === "PENDING");
       assert.equal(dbChallenges.length, 5);
@@ -1061,7 +1061,7 @@ describe(
           }
         }),
         nodeEnv: "production",
-        logger: { error: () => { } }
+        logger: { error: () => {} }
       });
 
       // 1. Accepted HTTP SMS gateway keeps deliveredAt null in PostgreSQL and records OTP_PROVIDER_ACCEPTED
@@ -1106,37 +1106,17 @@ describe(
       assert.equal(verified.challengeId, issued.challengeId);
 
       // 4. Gateway rejection marks DELIVERY_FAILED with null acceptance metadata and blocks verification
-      await prisma.contactVerificationChallenge.updateMany({
-        where: { userId: rahulUser.id, purpose: "PHONE_VERIFICATION" },
-        data: { lastSentAt: new Date(Date.now() - 65000) }
-      });
-      const failingSmsGwService = createContactVerificationService({
-        prisma,
-        smsProvider: new HttpSmsDeliveryProvider({
-          apiUrl: "https://sms.gw.test/send",
-          apiKey: "secret-key-sms",
-          senderId: "PLCMNT",
-          fetchImpl: async () => ({
-            ok: false,
-            status: 502,
-            json: async () => ({ error: "upstream_down" })
-          })
-        }),
-        nodeEnv: "production",
-        logger: { error: () => { } }
-      });
-
       await assert.rejects(
-        () => failingSmsGwService.issueContactOtp(actor, "PHONE_NUMBER", { ipAddress: "10.4.0.1" }),
-        (err) => err.statusCode === 503 && err.code === "SMS_DELIVERY_FAILED"
+        () => gwService.issueContactOtp(actor, "PERSONAL_EMAIL", { ipAddress: "10.4.0.1" }),
+        (err) => err.statusCode === 503 && err.code === "EMAIL_DELIVERY_FAILED"
       );
-      const failedPhoneChal = await prisma.contactVerificationChallenge.findFirst({
-        where: { userId: rahulUser.id, purpose: "PHONE_VERIFICATION" },
+      const failedEmailChal = await prisma.contactVerificationChallenge.findFirst({
+        where: { userId: rahulUser.id, purpose: "PERSONAL_EMAIL_VERIFICATION" },
         orderBy: { createdAt: "desc" }
       });
-      assert.equal(failedPhoneChal.status, "DELIVERY_FAILED");
-      assert.equal(failedPhoneChal.providerAcceptedAt, null);
-      assert.equal(failedPhoneChal.deliveredAt, null);
+      assert.equal(failedEmailChal.status, "DELIVERY_FAILED");
+      assert.equal(failedEmailChal.providerAcceptedAt, null);
+      assert.equal(failedEmailChal.deliveredAt, null);
     });
   }
 );

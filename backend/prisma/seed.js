@@ -112,6 +112,7 @@ async function upsertStudent(studentData) {
       dateOfBirth: studentData.dateOfBirth,
       gender: studentData.gender,
       phoneNumber: studentData.phoneNumber,
+      personalEmail: studentData.personalEmail,
       admissionYear: 2024,
       currentSemester: 4
     },
@@ -128,6 +129,7 @@ async function upsertStudent(studentData) {
       dateOfBirth: studentData.dateOfBirth,
       gender: studentData.gender,
       phoneNumber: studentData.phoneNumber,
+      personalEmail: studentData.personalEmail,
       admissionYear: 2024,
       currentSemester: 4
     }
@@ -174,6 +176,13 @@ async function upsertStudent(studentData) {
       isVerified: true,
       isLocked: true,
       verificationSource: "COLLEGE_POLICY",
+      allowChangeRequest: false
+    },
+    {
+      fieldName: "PERSONAL_EMAIL",
+      isVerified: true,
+      isLocked: false,
+      verificationSource: "EMAIL_OTP",
       allowChangeRequest: false
     },
     {
@@ -360,7 +369,8 @@ async function main() {
     collegeId: college.id,
     dateOfBirth: new Date("2004-05-12T00:00:00.000Z"),
     gender: "MALE",
-    phoneNumber: "+919876543210"
+    phoneNumber: "+919876543210",
+    personalEmail: "rahul.personal@gmail.com"
   });
 
   const student2 = await upsertStudent({
@@ -372,7 +382,8 @@ async function main() {
     collegeId: college.id,
     dateOfBirth: new Date("2004-09-20T00:00:00.000Z"),
     gender: "FEMALE",
-    phoneNumber: "+919876543211"
+    phoneNumber: "+919876543211",
+    personalEmail: "priya.personal@gmail.com"
   });
 
   console.log("Student accounts and field statuses created/updated.");

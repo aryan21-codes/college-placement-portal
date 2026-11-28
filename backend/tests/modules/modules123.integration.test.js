@@ -162,6 +162,7 @@ describe(
           batch: 2027,
           cgpa: 8.6,
           phoneNumber: "+919111222333",
+          personalEmail: `ananya.personal.${suffix}@gmail.com`,
           collegeId: collegeA.id
         }
       });
@@ -217,6 +218,7 @@ describe(
           batch: 2027,
           cgpa: 8.2,
           phoneNumber: "+919444555666",
+          personalEmail: `vikram.personal.${suffix}@gmail.com`,
           collegeId: collegeB.id
         }
       });
@@ -298,12 +300,12 @@ describe(
       adminToken = loginAdmin.body.data.accessToken;
       studentBToken = loginStudentB.body.data.accessToken;
 
-      // Non-primary email cannot log in
-      const unknownEmailLogin = await request(app)
+      // Unverified personalEmail cannot log in
+      const unverifiedPersonalLogin = await request(app)
         .post("/api/auth/login")
-        .send({ email: "unknown.email@gmail.com", password: studentPassword });
-      assert.equal(unknownEmailLogin.status, 401);
-      assert.equal(unknownEmailLogin.body.error.code, "INVALID_CREDENTIALS");
+        .send({ email: studentA.personalEmail, password: studentPassword });
+      assert.equal(unverifiedPersonalLogin.status, 403);
+      assert.equal(unverifiedPersonalLogin.body.error.code, "PERSONAL_EMAIL_UNVERIFIED");
 
       // Inactive account blocked on login
       const inactiveLogin = await request(app)
@@ -352,7 +354,7 @@ describe(
       assert.ok(Number(rateLimited.headers["retry-after"]) >= 1);
     });
 
-    it("Module 1 & 2: enforces role + college isolation, field policies, and contact OTP verification", async () => {
+    it("Module 1 & 2: enforces role + college isolation, field policies, contact OTP verification & personalEmail login", async () => {
       // Student views own profile -> distinguishes isVerified, isLocked, verificationSource
       const profileRes = await request(app)
         .get("/api/students/me")
@@ -431,6 +433,33 @@ describe(
           isLocked: true,
           reason: "Restore default policy lock"
         });
+
+      // Verify PERSONAL_EMAIL via real PostgreSQL OTP -> verified yet unlocked -> enables login via personalEmail!
+      const otpReqEmail = await request(app)
+        .post("/api/students/me/verification/request")
+        .set("Authorization", `Bearer ${studentAToken}`)
+        .send({ fieldName: "PERSONAL_EMAIL" });
+      assert.equal(otpReqEmail.status, 200);
+      assert.equal(otpReqEmail.body.data.otp, undefined);
+
+      const deliveredEmail = getLastDeliveredEmailOtpForTest(studentA.personalEmail);
+      assert.ok(deliveredEmail);
+
+      const otpConfirmEmail = await request(app)
+        .post("/api/students/me/verification/confirm")
+        .set("Authorization", `Bearer ${studentAToken}`)
+        .send({ fieldName: "PERSONAL_EMAIL", otp: deliveredEmail.otp });
+      assert.equal(otpConfirmEmail.status, 200);
+      assert.equal(otpConfirmEmail.body.data.fields.PERSONAL_EMAIL.isVerified, true);
+      assert.equal(otpConfirmEmail.body.data.fields.PERSONAL_EMAIL.isLocked, false);
+      assert.equal(otpConfirmEmail.body.data.fields.PERSONAL_EMAIL.verificationSource, "EMAIL_OTP");
+
+      // Now login using verified personalEmail works!
+      const personalLogin = await request(app)
+        .post("/api/auth/login")
+        .send({ email: studentA.personalEmail, password: "UpdatedPass@999" });
+      assert.equal(personalLogin.status, 200);
+      assert.equal(personalLogin.body.data.user.studentId, studentA.id);
 
       // Editing phoneNumber + verifying via SMS OTP, then editing phoneNumber again resets verification!
       const editPhone = await request(app)

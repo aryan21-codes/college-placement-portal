@@ -101,87 +101,10 @@ All modular endpoints (`/api/health`, `/api/db-test`, `/api/auth/*`, `/api/stude
 
 ---
 
-## 2. Module 1 — Unified Authentication & Authorization
+## 2. Module 1 ΓÇö Unified Authentication & Authorization
 
-All roles (`STUDENT`, `FPC`, and `ADMIN`) authenticate via the unified login endpoint.
-The platform uses a **single primary email architecture** (`User.email`). Students and staff sign in strictly with their registered primary email and password.
-
-### `POST /api/auth/register`
-- **Purpose:** Public self-registration for students.
-- **Auth:** Public
-- **Rate Limits:** Per-IP rate limiting (`AUTH_LOGIN_IP_RATE_LIMIT_MAX`, default `60` per `900s`).
-- **Security & Scope Enforcement:**
-  - The `role` is unconditionally assigned as `STUDENT` on the server (client-supplied roles are strictly ignored).
-  - Transactionally creates `User`, `Student`, and 7 baseline `ProfileFieldStatus` records.
-  - Automatically resolves to the default college with code `CITB_0` (`9edb7bf8-ed56-4b18-9bd0-9736013a9a26`), or verifies the client-provided `collegeId` exists.
-  - Initial student profile is created with `batch = null` and `cgpa = null`.
-  - Passwords are securely hashed with bcrypt (salt rounds: 12) before persistence.
-  - Phone numbers are initially unverified (`isVerified: false`).
-- **Request Body (`application/json`):**
-  ```json
-  {
-    "email": "student01.dummy@example.com",
-    "password": "Password123!",
-    "usn": "1CR23IS101",
-    "name": "Aarav Sharma",
-    "phoneNumber": "9000010001",
-    "branch": "Information Science and Engineering",
-    "department": "Department of Engineering",
-    "gender": "MALE",
-    "dateOfBirth": "2003-01-02",
-    "collegeId": "9edb7bf8-ed56-4b18-9bd0-9736013a9a26"
-  }
-  ```
-  - **Validation:**
-    - `email`: Required, valid email format (trimmed & lowercased).
-    - `password`: Required, 8–128 characters.
-    - `usn`: Required, 3–30 characters (trimmed & uppercased).
-    - `name`: Required, non-empty string.
-    - `branch`: Optional string (defaults to `"ISE"`).
-    - `department`: Optional string (defaults to branch or `"ISE"`).
-    - `phoneNumber`: Optional valid phone string.
-    - `gender`: Optional, one of `["MALE", "FEMALE", "OTHER"]`.
-    - `dateOfBirth`: Optional strict `YYYY-MM-DD` date string.
-    - `collegeId`: Optional UUID; must exist in database if provided.
-- **Success (`201 Created`):**
-  ```json
-  {
-    "success": true,
-    "message": "Student registered successfully",
-    "data": {
-      "token": "<jwt>",
-      "user": {
-        "id": "uuid",
-        "email": "student01.dummy@example.com",
-        "role": "STUDENT",
-        "isActive": true,
-        "collegeId": "9edb7bf8-ed56-4b18-9bd0-9736013a9a26",
-        "college": {
-          "id": "9edb7bf8-ed56-4b18-9bd0-9736013a9a26",
-          "name": "CMR Institute of Technology",
-          "code": "CITB_0"
-        },
-        "student": {
-          "id": "uuid",
-          "usn": "1CR23IS101",
-          "name": "Aarav Sharma",
-          "branch": "Information Science and Engineering",
-          "department": "Department of Engineering",
-          "batch": null,
-          "cgpa": null,
-          "phoneNumber": "9000010001",
-          "profileImageUrl": null
-        }
-      }
-    }
-  }
-  ```
-- **Errors:**
-  - `400 VALIDATION_ERROR` — Missing required fields or schema validation failed
-  - `404 COLLEGE_NOT_FOUND` — Specified `collegeId` does not exist
-  - `409 EMAIL_ALREADY_EXISTS` — An account with this primary email already exists
-  - `409 USN_ALREADY_EXISTS` — A student with this USN already exists
-  - `429 RATE_LIMIT_EXCEEDED` — Too many registration attempts from this IP
+Both `STUDENT` and `FPC` (and `ADMIN`) use the exact same authentication endpoints.
+Students may sign in with their primary institutional email (`User.email`) or with a **verified** personal email (`Student.personalEmail` where `PERSONAL_EMAIL` field status has `isVerified: true`).
 
 ### `POST /api/auth/login`
 - **Purpose:** Authenticate `STUDENT`, `FPC`, or `ADMIN` and issue a Bearer JWT.
@@ -193,8 +116,8 @@ The platform uses a **single primary email architecture** (`User.email`). Studen
 - **Request Body (`application/json`):**
   ```json
   {
-    "email": "student01.dummy@example.com",
-    "password": "password123"
+    "email": "rahul@example.com",
+    "password": "demo_password_1"
   }
   ```
   - **Validation:** `email` valid email (trimmed & lowercased), `password` non-empty string (`min: 1`, `max: 128`).
@@ -207,33 +130,35 @@ The platform uses a **single primary email architecture** (`User.email`). Studen
       "accessToken": "<jwt>",
       "user": {
         "id": "uuid",
-        "email": "student01.dummy@example.com",
+        "email": "rahul@example.com",
         "role": "STUDENT",
         "isActive": true,
-        "collegeId": "9edb7bf8-ed56-4b18-9bd0-9736013a9a26",
-        "college": { "id": "9edb7bf8-ed56-4b18-9bd0-9736013a9a26", "name": "CMR Institute of Technology", "code": "CITB_0" },
+        "collegeId": "uuid",
+        "college": { "id": "uuid", "name": "CMR Institute of Technology", "code": "CMRIT" },
         "studentId": "uuid",
         "student": {
           "id": "uuid",
-          "usn": "1CR23IS101",
-          "name": "Aarav Sharma",
-          "branch": "Information Science and Engineering",
-          "department": "Department of Engineering",
-          "batch": null,
-          "cgpa": null,
-          "phoneNumber": "9000010001",
+          "usn": "1CM24IS001",
+          "name": "Rahul Sharma",
+          "branch": "ISE",
+          "department": "ISE",
+          "batch": 2028,
+          "cgpa": 8.5,
+          "personalEmail": "rahul.personal@gmail.com",
+          "phoneNumber": "+919876543210",
           "profileImageUrl": null
         },
-        "createdAt": "2026-11-23T00:00:00.000Z",
-        "updatedAt": "2026-11-23T00:00:00.000Z"
+        "createdAt": "2026-11-10T09:00:00.000Z",
+        "updatedAt": "2026-11-10T09:00:00.000Z"
       }
     }
   }
   ```
 - **Errors:**
-  - `401 INVALID_CREDENTIALS` — Email not found or incorrect password
-  - `403 ACCOUNT_INACTIVE` — User account is deactivated (`isActive: false`)
-  - `429 RATE_LIMIT_EXCEEDED` — Too many login attempts
+  - `401 INVALID_CREDENTIALS` ΓÇö Email not found or incorrect password
+  - `403 ACCOUNT_INACTIVE` ΓÇö User account is deactivated (`isActive: false`)
+  - `403 PERSONAL_EMAIL_UNVERIFIED` ΓÇö Matched `Student.personalEmail`, but `PERSONAL_EMAIL` is not verified
+  - `429 RATE_LIMIT_EXCEEDED` ΓÇö Too many login attempts
 
 ### `GET /api/auth/me`
 - **Purpose:** Return the currently authenticated user's account context (`STUDENT`, `FPC`, or `ADMIN`).
@@ -280,14 +205,13 @@ Every basic profile field exposes independent state attributes distinguishing ve
 | `ProfileField` | DB Column (`type`) | Editable by Student Directly | Verification / Change Policy |
 |---|---|---|---|
 | `FULL_NAME` | `Student.name` (`VARCHAR`) | No (`403 RESTRICTED_FIELD_EDIT`) | Profile change request (requires `supportingDocument` upload) |
-| `DATE_OF_BIRTH` | `Student.dateOfBirth` (`DATE`) | No (`403 RESTRICTED_FIELD_EDIT`) | Profile change request (`YYYY-MM-DD`, age 14–100) |
+| `DATE_OF_BIRTH` | `Student.dateOfBirth` (`DATE`) | No (`403 RESTRICTED_FIELD_EDIT`) | Profile change request (`YYYY-MM-DD`, age 14ΓÇô100) |
 | `GENDER` | `Student.gender` (`VARCHAR`) | No (`403 RESTRICTED_FIELD_EDIT`) | Profile change request (`MALE`, `FEMALE`, `OTHER`, `PREFER_NOT_TO_SAY`) |
 | `COLLEGE` | `Student.collegeId` (`FK`) | No (`403 RESTRICTED_FIELD_EDIT`) | Default `isVerified: true`, `isLocked: true`, `COLLEGE_POLICY`; editable only by `ADMIN` |
 | `PHONE_NUMBER` | `Student.phoneNumber` (`VARCHAR`) | Yes (`^\+?[1-9]\d{9,14}$`) | Editing resets `isVerified: false`, revokes pending SMS OTP; OTP verification sets `isVerified: true, isLocked: false, PHONE_OTP` |
 | `PRIMARY_EMAIL` | `User.email` (`VARCHAR`) | Policy-controlled | Default `isVerified: true`, `isLocked: true`, `COLLEGE_POLICY`; editable by student only if unlocked via FPC/Admin field policy |
+| `PERSONAL_EMAIL` | `Student.personalEmail` (`VARCHAR`) | Yes (valid email, lowercased) | Editing resets `isVerified: false`, revokes pending Email OTP; OTP verification sets `isVerified: true, isLocked: false, EMAIL_OTP` |
 | `PROFILE_PHOTO` | `Student.profileImageUrl` (`URL`) | Yes (HTTP/HTTPS URL or `/uploads/profile-photos/*`) | Direct URL or `POST /api/students/me/photo` |
-
-> **Note on Nullable Fields:** `Student.batch` (`Int?`) and `Student.cgpa` (`Float?`) are strictly nullable. During public registration or initial import, they are initialized to `null` and are only populated upon academic verification.
 
 ### Student Endpoints (`role: STUDENT`)
 
@@ -302,18 +226,19 @@ Every basic profile field exposes independent state attributes distinguishing ve
     "data": {
       "id": "uuid",
       "userId": "uuid",
-      "usn": "1CR23IS101",
-      "name": "Aarav Sharma",
-      "dateOfBirth": "2003-01-02",
+      "usn": "1CM24IS001",
+      "name": "Rahul Sharma",
+      "dateOfBirth": "2004-06-15",
       "gender": "MALE",
-      "branch": "Information Science and Engineering",
-      "department": "Department of Engineering",
-      "batch": null,
-      "cgpa": null,
-      "admissionYear": null,
-      "currentSemester": 6,
-      "primaryEmail": "student01.dummy@example.com",
-      "phoneNumber": "9000010001",
+      "branch": "ISE",
+      "department": "ISE",
+      "batch": 2028,
+      "cgpa": 8.5,
+      "admissionYear": 2024,
+      "currentSemester": 5,
+      "primaryEmail": "rahul@example.com",
+      "personalEmail": "rahul.personal@gmail.com",
+      "phoneNumber": "+919876543210",
       "profileImageUrl": null,
       "identityVerified": false,
       "identityVerification": {
@@ -324,11 +249,11 @@ Every basic profile field exposes independent state attributes distinguishing ve
         "displayShortBadge": null
       },
       "allowedChangeRequestFields": ["FULL_NAME", "DATE_OF_BIRTH", "GENDER"],
-      "collegeId": "9edb7bf8-ed56-4b18-9bd0-9736013a9a26",
-      "college": { "id": "9edb7bf8-ed56-4b18-9bd0-9736013a9a26", "name": "CMR Institute of Technology", "code": "CITB_0" },
+      "collegeId": "uuid",
+      "college": { "id": "uuid", "name": "CMR Institute of Technology", "code": "CMRIT" },
       "fields": {
         "FULL_NAME": {
-          "value": "Aarav Sharma",
+          "value": "Rahul Sharma",
           "fieldName": "FULL_NAME",
           "label": "Full name",
           "isVerified": false,
@@ -344,27 +269,28 @@ Every basic profile field exposes independent state attributes distinguishing ve
           "displayIndicator": null
         }
       },
-      "createdAt": "2026-11-23T00:00:00.000Z",
-      "updatedAt": "2026-11-23T00:00:00.000Z"
+      "createdAt": "2026-11-10T09:00:00.000Z",
+      "updatedAt": "2026-11-10T09:00:00.000Z"
     }
   }
   ```
 
 #### `PATCH /api/students/me/profile`
-- **Purpose:** Edit student-permitted profile fields (`phoneNumber`, `profileImageUrl`, and `primaryEmail` only if `PRIMARY_EMAIL` field policy has `isLocked: false`).
+- **Purpose:** Edit student-permitted profile fields (`phoneNumber`, `personalEmail`, `profileImageUrl`, and `primaryEmail` only if `PRIMARY_EMAIL` field policy has `isLocked: false`).
 - **Auth:** Bearer token (`STUDENT`)
 - **Request Body (`application/json`):** Any subset of:
   ```json
   {
-    "phoneNumber": "9000010001",
+    "phoneNumber": "+919876543210",
+    "personalEmail": "rahul.new@gmail.com",
     "profileImageUrl": "https://cdn.example.com/photo.jpg"
   }
   ```
 - **Authorization & Integrity Rules:**
   - Sending restricted keys (`name`, `dateOfBirth`, `gender`, `collegeId`, `usn`, `branch`, `department`, `batch`, `cgpa`, `admissionYear`, `currentSemester`, `identityVerified`, `isVerified`, `isLocked`, `verificationSource`, `allowChangeRequest`, `fieldStatuses`) returns `403 RESTRICTED_FIELD_EDIT`.
   - Sending `primaryEmail` while `PRIMARY_EMAIL.isLocked === true` returns `403 POLICY_CONTROLLED_FIELD`.
-  - Modifying `phoneNumber` or unlocked `primaryEmail` atomically resets `isVerified: false`, `verificationSource: "NONE"`, `verifiedAt: null`, `verifiedById: null`, and revokes any active `PENDING` OTP challenge for that channel.
-  - Duplicate `primaryEmail` returns `409 EMAIL_IN_USE`.
+  - Modifying `phoneNumber`, `personalEmail`, or unlocked `primaryEmail` atomically resets `isVerified: false`, `verificationSource: "NONE"`, `verifiedAt: null`, `verifiedById: null`, and revokes any active `PENDING` OTP challenge for that channel.
+  - Duplicate `personalEmail` or `primaryEmail` returns `409 EMAIL_IN_USE`.
 - **Success (`200`):** `"Student profile updated"` with formatted student profile object.
 
 #### `POST /api/students/me/photo`
@@ -376,33 +302,33 @@ Every basic profile field exposes independent state attributes distinguishing ve
 - **Errors:** `400 FILE_REQUIRED`, `400 INVALID_FILE_TYPE`, `400 FILE_EXTENSION_MISMATCH`, `400 LIMIT_FILE_SIZE`
 
 #### `GET /api/students/me/verification/status`
-- **Purpose:** Retrieve contact OTP verification state, masked target, active challenge expiry/attempts remaining, resend cooldown, and gateway acceptance status for phone number.
+- **Purpose:** Retrieve contact OTP verification state, masked target, active challenge expiry/attempts remaining, resend cooldown, and gateway acceptance status.
 - **Auth:** Bearer token (`STUDENT`)
-- **Query Params:** `fieldName` (optional: `PHONE_NUMBER`)
+- **Query Params:** `fieldName` (optional: `PHONE_NUMBER` | `PERSONAL_EMAIL`)
 - **Success (`200`):** `"Contact verification status fetched"`
 
 #### `POST /api/students/me/verification/request`
-- **Purpose:** Issue a 6-digit contact OTP challenge sent out-of-band via SMS. Never returns plaintext OTP (`otp` / `devOtp`) in responses.
+- **Purpose:** Issue a 6-digit contact OTP challenge sent out-of-band via configured SMS/Email delivery provider. Never returns plaintext OTP (`otp` / `devOtp`) in responses.
 - **Auth:** Bearer token (`STUDENT`)
 - **Request Body (`application/json`, strict):**
   ```json
   { "fieldName": "PHONE_NUMBER" }
   ```
-  - Allowed `fieldName`: `"PHONE_NUMBER"`.
+  - Allowed `fieldName`: `"PHONE_NUMBER"` | `"PERSONAL_EMAIL"`.
 - **Success (`200`):** `"Verification challenge issued"` with sanitized metadata (`challengeId`, `fieldName`, `channel`, `maskedTarget`, `expiresAt`, `resendAvailableAt`, `remainingAttempts`, `resendsRemaining`, `providerAccepted`, `acceptanceStatus`, `recipientDeliveryConfirmed`).
-- **Errors:** `400`, `403 CONTACT_OWNERSHIP_VIOLATION`, `429 OTP_RESEND_COOLDOWN` / `429 OTP_RESEND_LIMIT_EXCEEDED` / `429 OTP_IP_RATE_LIMITED` (all include `Retry-After`), `503 OTP_DELIVERY_PROVIDER_DISABLED` / `503 SMS_DELIVERY_FAILED`
+- **Errors:** `400`, `403 CONTACT_OWNERSHIP_VIOLATION`, `429 OTP_RESEND_COOLDOWN` / `429 OTP_RESEND_LIMIT_EXCEEDED` / `429 OTP_IP_RATE_LIMITED` (all include `Retry-After`), `503 OTP_DELIVERY_PROVIDER_DISABLED` / `503 EMAIL_DELIVERY_FAILED` / `503 SMS_DELIVERY_FAILED`
 
 #### `POST /api/students/me/verification/resend`
-- **Purpose:** Reissue a phone contact OTP challenge (subject to 60s cooldown & hourly max 5 sends per user+purpose / target, superseding active prior pending challenges).
+- **Purpose:** Reissue a contact OTP challenge (subject to 60s cooldown & hourly max 5 sends per user+purpose / target, superseding active prior pending challenges).
 - **Auth:** Bearer token (`STUDENT`)
 - **Request Body (`application/json`, strict):**
   ```json
-  { "fieldName": "PHONE_NUMBER" }
+  { "fieldName": "PERSONAL_EMAIL" }
   ```
 - **Success (`200`):** `"Verification challenge reissued"` with updated sanitized challenge metadata.
 
 #### `POST /api/students/me/verification/confirm`
-- **Purpose:** Confirm 6-digit contact OTP inside a PostgreSQL row-locked transaction (`SELECT ... FOR UPDATE`), consume single-use challenge, and set `isVerified: true`, `isLocked: false`, `verificationSource: "PHONE_OTP"`.
+- **Purpose:** Confirm 6-digit contact OTP inside a PostgreSQL row-locked transaction (`SELECT ... FOR UPDATE`), consume single-use challenge, and set `isVerified: true`, `isLocked: false`, `verificationSource: "PHONE_OTP" | "EMAIL_OTP"`.
 - **Auth:** Bearer token (`STUDENT`)
 - **Request Body (`application/json`, strict):**
   ```json
@@ -435,52 +361,6 @@ Every basic profile field exposes independent state attributes distinguishing ve
   - `semesterResultId` (optional UUID): must belong to `:educationId`
 - **Success (`201`):** `"Education document uploaded"` with created `EducationDocument` (`verificationStatus: "PENDING"`, protected `fileUrl: "/uploads/documents/<uuid>.<ext>"`).
 - **Errors:** `400 FILE_REQUIRED` / `400 INVALID_SEMESTER_RESULT`, `403 FORBIDDEN` (other student's education record), `404 EDUCATION_NOT_FOUND`
-
-#### Student Profile Sections — Technical Skills, Languages & Subjects (`role: STUDENT`)
-
-All 12 endpoints below require `Authorization: Bearer <accessToken>` (`STUDENT` role only). `studentId` is derived strictly from `req.user.studentId` (supplying `studentId` or unknown keys returns `400 VALIDATION_ERROR`). Original capitalization is preserved for display while case-insensitive duplicates per student return `409 Conflict`. Attempting to update or delete another student's record or a nonexistent ID returns `404`.
-
-##### Technical Skills (`/api/students/me/skills`)
-- **`GET /api/students/me/skills`** — List authenticated student's technical skills ordered chronologically (`200 OK`: `"Skills fetched successfully"`).
-- **`POST /api/students/me/skills`** — Add a skill.
-  - **Body (`strict`):** `{ "skillName": string (1–100 chars), "proficiency": string (1–50 chars) }`
-  - **Success (`201`):** `"Skill added successfully"` with `{ id, studentId, skillName, proficiency, createdAt, updatedAt }`.
-  - **Errors:** `400 VALIDATION_ERROR`, `401`, `403 INSUFFICIENT_ROLE`, `409 DUPLICATE_SKILL`
-- **`PATCH /api/students/me/skills/:id`** — Update own skill (`id`: UUID).
-  - **Body (`strict`, at least one field):** `{ "skillName"?: string (1–100), "proficiency"?: string (1–50) }`
-  - **Success (`200`):** `"Skill updated successfully"`
-  - **Errors:** `400 VALIDATION_ERROR`, `404 SKILL_NOT_FOUND`, `409 DUPLICATE_SKILL`
-- **`DELETE /api/students/me/skills/:id`** — Delete own skill (`id`: UUID).
-  - **Success (`200`):** `"Skill deleted successfully"` with `{ "id": "<uuid>" }`.
-  - **Errors:** `400 VALIDATION_ERROR`, `404 SKILL_NOT_FOUND`
-
-##### Languages (`/api/students/me/languages`)
-- **`GET /api/students/me/languages`** — List authenticated student's languages (`200 OK`: `"Languages fetched successfully"`).
-- **`POST /api/students/me/languages`** — Add a language.
-  - **Body (`strict`):** `{ "languageName": string (1–80 chars), "proficiency": string (1–50 chars) }`
-  - **Success (`201`):** `"Language added successfully"` with `{ id, studentId, languageName, proficiency, createdAt, updatedAt }`.
-  - **Errors:** `400 VALIDATION_ERROR`, `401`, `403 INSUFFICIENT_ROLE`, `409 DUPLICATE_LANGUAGE`
-- **`PATCH /api/students/me/languages/:id`** — Update own language (`id`: UUID).
-  - **Body (`strict`, at least one field):** `{ "languageName"?: string (1–80), "proficiency"?: string (1–50) }`
-  - **Success (`200`):** `"Language updated successfully"`
-  - **Errors:** `400 VALIDATION_ERROR`, `404 LANGUAGE_NOT_FOUND`, `409 DUPLICATE_LANGUAGE`
-- **`DELETE /api/students/me/languages/:id`** — Delete own language (`id`: UUID).
-  - **Success (`200`):** `"Language deleted successfully"` with `{ "id": "<uuid>" }`.
-  - **Errors:** `400 VALIDATION_ERROR`, `404 LANGUAGE_NOT_FOUND`
-
-##### Subjects (`/api/students/me/subjects`)
-- **`GET /api/students/me/subjects`** — List authenticated student's subjects (`200 OK`: `"Subjects fetched successfully"`).
-- **`POST /api/students/me/subjects`** — Add a subject (`subjectName` only; no dropdown/association fields).
-  - **Body (`strict`):** `{ "subjectName": string (1–150 chars) }`
-  - **Success (`201`):** `"Subject added successfully"` with `{ id, studentId, subjectName, createdAt, updatedAt }`.
-  - **Errors:** `400 VALIDATION_ERROR`, `401`, `403 INSUFFICIENT_ROLE`, `409 DUPLICATE_SUBJECT`
-- **`PATCH /api/students/me/subjects/:id`** — Update own subject (`id`: UUID).
-  - **Body (`strict`):** `{ "subjectName": string (1–150 chars) }`
-  - **Success (`200`):** `"Subject updated successfully"`
-  - **Errors:** `400 VALIDATION_ERROR`, `404 SUBJECT_NOT_FOUND`, `409 DUPLICATE_SUBJECT`
-- **`DELETE /api/students/me/subjects/:id`** — Delete own subject (`id`: UUID).
-  - **Success (`200`):** `"Subject deleted successfully"` with `{ "id": "<uuid>" }`.
-  - **Errors:** `400 VALIDATION_ERROR`, `404 SUBJECT_NOT_FOUND`
 
 ---
 
@@ -519,6 +399,7 @@ All `FPC` routes strictly scope queries and mutations to `req.user.collegeId`; c
     "dateOfBirth": "2005-02-14",
     "gender": "FEMALE",
     "phoneNumber": "+919876543211",
+    "personalEmail": "priya@gmail.com",
     "admissionYear": 2024,
     "currentSemester": 5
   }
@@ -765,13 +646,12 @@ Configured via `IDENTITY_VERIFICATION_PROVIDER` (`MOCK_PROVIDER` permitted only 
 2. `GET /api/students/me` -> render basic profile values along with per-field badges (`fields.<FIELD>.isVerified`, `isLocked`, `verificationSource`, `displayIndicator`) and build editable vs locked UI controls (`editableByStudent`, `canRequestChange`, `allowedChangeRequestFields`).
 3. `GET /api/identity-verification/status` -> render "Start Verification" button if `canStartVerification === true` or verified/locked badge if `isVerified === true`.
 4. **Contact Edit & Verification:**
-   - `PATCH /api/students/me/profile` (`{ phoneNumber }`) -> refreshes profile showing `isVerified: false`.
-   - `POST /api/students/me/verification/request` (`{ fieldName: "PHONE_NUMBER" }`) -> display countdown from `resendAvailableAt` & `expiresAt`.
-   - Prompt user for 6-digit OTP -> `POST /api/students/me/verification/confirm` (`{ fieldName: "PHONE_NUMBER", otp }`) -> updates field to `isVerified: true, isLocked: false`.
+   - `PATCH /api/students/me/profile` (`{ phoneNumber }` or `{ personalEmail }`) -> refreshes profile showing `isVerified: false`.
+   - `POST /api/students/me/verification/request` (`{ fieldName }`) -> display countdown from `resendAvailableAt` & `expiresAt`.
+   - Prompt user for 6-digit OTP -> `POST /api/students/me/verification/confirm` (`{ fieldName, otp }`) -> updates field to `isVerified: true, isLocked: false`.
 5. **Profile Photo:** `POST /api/students/me/photo` (`multipart/form-data`, `photo`).
 6. **Profile Change Request:** Check `allowedChangeRequestFields` (`FULL_NAME`, `DATE_OF_BIRTH`, `GENDER`); for `FULL_NAME` require file attachment (`supportingDocument`) -> `POST /api/profile-requests` -> poll/list via `GET /api/profile-requests/me`.
 7. **Education & Documents:** `GET /api/students/me/education` -> upload marksheets via `POST /api/students/me/education/:educationId/documents` -> fetch protected PDFs with `Authorization: Bearer <token>` against `fileUrl`.
-8. **Placement Drives & Applications:** Browse active drives via `GET /api/applications/drives` -> apply via `POST /api/applications` (`{ driveId }`) -> track status via `GET /api/applications/me`.
 
 ### B. FPC Coordinator Review & Verification Flow
 1. `POST /api/auth/login` (same endpoint, FPC credentials) -> inspect `data.user.role === "FPC"` & `collegeId`.

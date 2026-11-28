@@ -320,9 +320,7 @@ class EducationService {
 
     const updatePayload = {};
 
-    if (data.institutionName !== undefined) {
-      updatePayload.institutionName = data.institutionName ? String(data.institutionName).trim() : null;
-    }
+    if (data.institutionName !== undefined) updatePayload.institutionName = data.institutionName;
     if (data.boardOrUniversity !== undefined) updatePayload.boardOrUniversity = data.boardOrUniversity;
     if (data.degreeOrProgram !== undefined || data.degree !== undefined) {
       updatePayload.degree = data.degreeOrProgram || data.degree;
@@ -598,12 +596,8 @@ class EducationService {
       if (current.endYear && next.startYear && next.startYear > current.endYear) {
         const gapYears = next.startYear - current.endYear;
         if (gapYears > 0) {
-          const prevDesc = current.institutionName
-            ? `${current.degree || current.type} at ${current.institutionName}`
-            : `${current.degree || current.type}`;
-          const nextDesc = next.institutionName
-            ? `${next.degree || next.type} (${next.branch ? next.branch + " at " : ""}${next.institutionName})`
-            : `${next.degree || next.type}${next.branch ? ` (${next.branch})` : ""}`;
+          const prevDesc = `${current.degree || current.type} at ${current.institutionName}`;
+          const nextDesc = `${next.degree || next.type} (${next.branch ? next.branch + " at " : ""}${next.institutionName})`;
 
           gaps.push({
             gapYears: `${gapYears} Years Gap`,

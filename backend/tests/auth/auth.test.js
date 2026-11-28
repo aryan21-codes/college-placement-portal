@@ -56,6 +56,7 @@ describe("Module 1: Unified Authentication (Student & FPC)", () => {
         batch: 2028,
         cgpa: 8.5,
         collegeId: COLLEGE_ID,
+        personalEmail: "rahul@gmail.com",
         phoneNumber: "+919876543210",
         profileImageUrl: null,
         college: { id: COLLEGE_ID, name: "CMRIT", code: "CMRIT" },
@@ -78,17 +79,72 @@ describe("Module 1: Unified Authentication (Student & FPC)", () => {
     assert.equal(res.body.data.user.passwordHash, undefined);
   });
 
-  it("rejects STUDENT login when using non-primary email even if student record exists", async () => {
+  it("allows STUDENT login with verified personal email", async () => {
     const hash = await bcrypt.hash("StrongPass123", 4);
 
     stubMethod(prisma.user, "findUnique", async () => null);
+    stubMethod(prisma.student, "findUnique", async () => ({
+      id: STUDENT_ID,
+      usn: "1CM24IS001",
+      name: "Rahul Sharma",
+      branch: "ISE",
+      department: "ISE",
+      batch: 2028,
+      cgpa: 8.5,
+      collegeId: COLLEGE_ID,
+      personalEmail: "rahul@gmail.com",
+      phoneNumber: "+919876543210",
+      profileImageUrl: null,
+      college: { id: COLLEGE_ID, name: "CMRIT", code: "CMRIT" },
+      fieldStatuses: [{ fieldName: "PERSONAL_EMAIL", isVerified: true }],
+      user: {
+        id: USER_ID,
+        email: "rahul@cmrit.ac.in",
+        password: hash,
+        passwordHash: hash,
+        role: "STUDENT",
+        isActive: true,
+        collegeId: COLLEGE_ID,
+        college: { id: COLLEGE_ID, name: "CMRIT", code: "CMRIT" },
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }
+    }));
 
     const res = await request(app)
       .post("/api/auth/login")
-      .send({ email: "other.email@gmail.com", password: "StrongPass123" });
+      .send({ email: "rahul@gmail.com", password: "StrongPass123" });
 
-    assert.equal(res.status, 401);
-    assert.equal(res.body.error.code, "INVALID_CREDENTIALS");
+    assert.equal(res.status, 200);
+    assert.ok(res.body.data.accessToken);
+    assert.equal(res.body.data.user.email, "rahul@cmrit.ac.in");
+  });
+
+  it("blocks STUDENT login with unverified personal email when password matches", async () => {
+    const hash = await bcrypt.hash("StrongPass123", 4);
+
+    stubMethod(prisma.user, "findUnique", async () => null);
+    stubMethod(prisma.student, "findUnique", async () => ({
+      id: STUDENT_ID,
+      personalEmail: "unverified@gmail.com",
+      fieldStatuses: [{ fieldName: "PERSONAL_EMAIL", isVerified: false }],
+      user: {
+        id: USER_ID,
+        email: "rahul@cmrit.ac.in",
+        password: hash,
+        passwordHash: hash,
+        role: "STUDENT",
+        isActive: true,
+        collegeId: COLLEGE_ID
+      }
+    }));
+
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "unverified@gmail.com", password: "StrongPass123" });
+
+    assert.equal(res.status, 403);
+    assert.equal(res.body.error.code, "PERSONAL_EMAIL_UNVERIFIED");
   });
 
   it("allows FPC login through the same authentication endpoint", async () => {

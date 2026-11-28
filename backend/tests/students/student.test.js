@@ -54,6 +54,7 @@ function buildStudentRecord(overrides = {}) {
     admissionYear: 2024,
     currentSemester: 5,
     phoneNumber: "+917676514396",
+    personalEmail: "skandahv999@gmail.com",
     profileImageUrl: "https://cdn.example.com/photo.jpg",
     identityVerified: true,
     collegeId: COLLEGE_ID,
@@ -71,6 +72,15 @@ function buildStudentRecord(overrides = {}) {
         isVerified: true,
         isLocked: false,
         verificationSource: "PHONE_OTP",
+        allowChangeRequest: false,
+        verifiedAt: new Date(),
+        verifiedById: STUDENT_USER_ID
+      },
+      {
+        fieldName: "PERSONAL_EMAIL",
+        isVerified: true,
+        isLocked: false,
+        verificationSource: "EMAIL_OTP",
         allowChangeRequest: false,
         verifiedAt: new Date(),
         verifiedById: STUDENT_USER_ID
@@ -101,7 +111,7 @@ describe("Module 1 & 2: Student Basic Profile, Education, Documents & FPC Operat
 
   after(async () => {
     for (const filePath of uploadedPathsToClean) {
-      await fs.promises.unlink(filePath).catch(() => { });
+      await fs.promises.unlink(filePath).catch(() => {});
     }
   });
 

@@ -20,7 +20,6 @@ enum Role {
 
 enum ApplicationStatus {
   APPLIED
-  IN_REVIEW
   SHORTLISTED
   SELECTED
   REJECTED
@@ -68,6 +67,7 @@ enum ProfileField {
   COLLEGE
   PHONE_NUMBER
   PRIMARY_EMAIL
+  PERSONAL_EMAIL
   PROFILE_PHOTO
 }
 
@@ -92,6 +92,7 @@ enum IdentityVerificationStatus {
 
 enum OtpPurpose {
   PHONE_VERIFICATION
+  PERSONAL_EMAIL_VERIFICATION
 }
 
 enum OtpChallengeStatus {
@@ -199,8 +200,8 @@ model Student {
 
   name   String
   branch String
-  batch  Int?
-  cgpa   Float?
+  batch  Int
+  cgpa   Float
 
   collegeId  String?
   department String  @default("ISE")
@@ -210,6 +211,7 @@ model Student {
   profileImageUrl String?
 
   phoneNumber   String?
+  personalEmail String? @unique
 
   admissionYear   Int?
   currentSemester Int?
@@ -226,9 +228,6 @@ model Student {
   auditLogs                     AuditLog[]
   identityVerificationSessions  IdentityVerificationSession[]
   contactVerificationChallenges ContactVerificationChallenge[]
-  skills                        StudentSkill[]
-  languages                     StudentLanguage[]
-  subjects                      StudentSubject[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -273,7 +272,7 @@ model Education {
   type   EducationType
   status EducationStatus @default(COMPLETED)
 
-  institutionName   String?
+  institutionName   String
   boardOrUniversity String?
 
   degree     String?
@@ -563,67 +562,15 @@ model PlacementDrive {
 // ==========================================
 
 model Application {
-  id           String            @id @default(uuid())
-  studentId    String
-  driveId      String
+  id        String @id @default(uuid())
+  studentId String
+  driveId   String
 
-  status       ApplicationStatus @default(APPLIED)
-  currentStage Int               @default(0)
-  appliedAt    DateTime          @default(now())
+  status    ApplicationStatus @default(APPLIED)
+  appliedAt DateTime          @default(now())
 
   student Student        @relation(fields: [studentId], references: [id])
   drive   PlacementDrive @relation(fields: [driveId], references: [id])
 
   @@unique([studentId, driveId])
-}
-
-// ==========================================
-// STUDENT PROFILE — SKILLS, LANGUAGES & SUBJECTS
-// ==========================================
-
-// Note: Migration also enforces PostgreSQL case-insensitive unique index
-// ("StudentSkill_studentId_skillName_lower_key") on ("studentId", LOWER("skillName")).
-model StudentSkill {
-  id          String @id @default(uuid())
-  studentId   String
-  skillName   String
-  proficiency String
-
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([studentId])
-}
-
-// Note: Migration also enforces PostgreSQL case-insensitive unique index
-// ("StudentLanguage_studentId_languageName_lower_key") on ("studentId", LOWER("languageName")).
-model StudentLanguage {
-  id           String @id @default(uuid())
-  studentId    String
-  languageName String
-  proficiency  String
-
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([studentId])
-}
-
-// Note: Migration also enforces PostgreSQL case-insensitive unique index
-// ("StudentSubject_studentId_subjectName_lower_key") on ("studentId", LOWER("subjectName")).
-model StudentSubject {
-  id          String @id @default(uuid())
-  studentId   String
-  subjectName String
-
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([studentId])
 }

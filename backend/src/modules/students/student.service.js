@@ -175,6 +175,26 @@ const PROFILE_FIELD_POLICIES = Object.freeze({
       return { normalized, studentData: {}, userData: { email: normalized } };
     }
   },
+  PERSONAL_EMAIL: {
+    label: "Personal email",
+    editableByStudent: true,
+    requestRequired: false,
+    requiresSupportingDocument: false,
+    defaultStatus: {
+      isVerified: false,
+      isLocked: false,
+      verificationSource: "NONE",
+      allowChangeRequest: false
+    },
+    extractValue: (student) => student.personalEmail ?? null,
+    parseAndValidateValue: (raw) => {
+      const normalized = String(raw ?? "").trim().toLowerCase();
+      if (!EMAIL_REGEX.test(normalized)) {
+        throw ApiError.badRequest("Valid personal email address is required", null, "INVALID_EMAIL");
+      }
+      return { normalized, studentData: { personalEmail: normalized }, userData: {} };
+    }
+  },
   PROFILE_PHOTO: {
     label: "Profile photo",
     editableByStudent: true,
@@ -286,6 +306,7 @@ function formatStudentProfile(student) {
     admissionYear: student.admissionYear,
     currentSemester: student.currentSemester,
     primaryEmail: user?.email ?? null,
+    personalEmail: student.personalEmail,
     phoneNumber: student.phoneNumber,
     profileImageUrl: student.profileImageUrl,
     identityVerified: student.identityVerified,
@@ -352,7 +373,7 @@ async function getOwnProfile(studentId, prisma = defaultPrisma) {
 }
 
 /**
- * Student: Edit permitted profile fields (phoneNumber, profileImageUrl,
+ * Student: Edit permitted profile fields (phoneNumber, personalEmail, profileImageUrl,
  * and primaryEmail only when unlocked by college policy).
  */
 async function updateOwnProfile(studentId, rawBody, prisma = defaultPrisma) {
@@ -370,7 +391,7 @@ async function updateOwnProfile(studentId, rawBody, prisma = defaultPrisma) {
     );
   }
 
-  const permittedKeys = ["phoneNumber", "primaryEmail", "profileImageUrl"];
+  const permittedKeys = ["phoneNumber", "personalEmail", "primaryEmail", "profileImageUrl"];
   const unknownKeys = Object.keys(rawBody).filter((key) => !permittedKeys.includes(key));
   if (unknownKeys.length > 0) {
     throw ApiError.badRequest(
@@ -389,6 +410,7 @@ async function updateOwnProfile(studentId, rawBody, prisma = defaultPrisma) {
 
   const fieldChecks = [
     { bodyKey: "phoneNumber", fieldEnum: "PHONE_NUMBER" },
+    { bodyKey: "personalEmail", fieldEnum: "PERSONAL_EMAIL" },
     { bodyKey: "primaryEmail", fieldEnum: "PRIMARY_EMAIL" },
     { bodyKey: "profileImageUrl", fieldEnum: "PROFILE_PHOTO" }
   ];
@@ -406,10 +428,37 @@ async function updateOwnProfile(studentId, rawBody, prisma = defaultPrisma) {
   }
 
   const nextPhone = rawBody.phoneNumber;
+  const nextPersonalEmail = rawBody.personalEmail;
   const nextPrimaryEmail = rawBody.primaryEmail;
   const nextPhoto = rawBody.profileImageUrl;
 
+  if (nextPersonalEmail && nextPersonalEmail === (nextPrimaryEmail || student.user.email)) {
+    throw ApiError.badRequest(
+      "Personal email must be different from primary email",
+      null,
+      "DUPLICATE_EMAIL_SAME_USER"
+    );
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
+    if (nextPersonalEmail && nextPersonalEmail !== student.personalEmail) {
+      const existingUserWithEmail = await tx.user.findUnique({
+        where: { email: nextPersonalEmail },
+        select: { id: true }
+      });
+      if (existingUserWithEmail && existingUserWithEmail.id !== student.userId) {
+        throw ApiError.conflict("Personal email is already in use", "EMAIL_IN_USE");
+      }
+
+      const existingStudentWithPersonal = await tx.student.findUnique({
+        where: { personalEmail: nextPersonalEmail },
+        select: { id: true }
+      });
+      if (existingStudentWithPersonal && existingStudentWithPersonal.id !== student.id) {
+        throw ApiError.conflict("Personal email is already in use", "EMAIL_IN_USE");
+      }
+    }
+
     if (nextPrimaryEmail && nextPrimaryEmail !== student.user.email) {
       const existingUser = await tx.user.findUnique({
         where: { email: nextPrimaryEmail },
@@ -447,6 +496,9 @@ async function updateOwnProfile(studentId, rawBody, prisma = defaultPrisma) {
     if (nextPhone !== undefined) {
       studentUpdateData.phoneNumber = nextPhone;
     }
+    if (nextPersonalEmail !== undefined) {
+      studentUpdateData.personalEmail = nextPersonalEmail;
+    }
     if (nextPhoto !== undefined) {
       studentUpdateData.profileImageUrl = nextPhoto;
     }
@@ -480,6 +532,32 @@ async function updateOwnProfile(studentId, rawBody, prisma = defaultPrisma) {
       await contactVerificationService.revokePendingChallengesForField(tx, {
         userId: student.userId,
         fieldName: "PHONE_NUMBER",
+        reason: "TARGET_CONTACT_CHANGED"
+      });
+    }
+
+    if (nextPersonalEmail !== undefined && nextPersonalEmail !== student.personalEmail) {
+      await tx.profileFieldStatus.upsert({
+        where: { studentId_fieldName: { studentId: student.id, fieldName: "PERSONAL_EMAIL" } },
+        update: {
+          isVerified: false,
+          verificationSource: "NONE",
+          verifiedAt: null,
+          verifiedById: null
+        },
+        create: {
+          studentId: student.id,
+          fieldName: "PERSONAL_EMAIL",
+          isVerified: false,
+          isLocked: false,
+          verificationSource: "NONE",
+          allowChangeRequest: false
+        }
+      });
+
+      await contactVerificationService.revokePendingChallengesForField(tx, {
+        userId: student.userId,
+        fieldName: "PERSONAL_EMAIL",
         reason: "TARGET_CONTACT_CHANGED"
       });
     }
@@ -520,7 +598,7 @@ async function updateOwnProfilePhoto(studentId, file, prisma = defaultPrisma) {
 }
 
 /**
- * Student: Request OTP verification challenge for PHONE_NUMBER.
+ * Student: Request OTP verification challenge for PHONE_NUMBER or PERSONAL_EMAIL.
  */
 async function requestContactVerification(
   actorOrStudentId,
@@ -540,7 +618,7 @@ async function requestContactVerification(
 }
 
 /**
- * Student: Resend OTP verification challenge for PHONE_NUMBER.
+ * Student: Resend OTP verification challenge for PHONE_NUMBER or PERSONAL_EMAIL.
  */
 async function resendContactVerification(
   actorOrStudentId,
@@ -552,7 +630,7 @@ async function resendContactVerification(
 }
 
 /**
- * Student: Confirm OTP for PHONE_NUMBER atomically and mark field verified (while unlocked).
+ * Student: Confirm OTP for PHONE_NUMBER or PERSONAL_EMAIL atomically and mark field verified (while unlocked).
  */
 async function confirmContactVerification(
   actorOrStudentId,
@@ -811,12 +889,13 @@ async function createStudent(actor, data, prisma = defaultPrisma) {
         name: data.name,
         branch: data.branch,
         department: data.department || data.branch,
-        batch: data.batch !== undefined && data.batch !== null ? data.batch : null,
-        cgpa: data.cgpa !== undefined && data.cgpa !== null ? data.cgpa : null,
+        batch: data.batch,
+        cgpa: data.cgpa,
         collegeId: targetCollegeId,
         dateOfBirth: parsedDob,
         gender: data.gender ?? null,
         phoneNumber: data.phoneNumber ?? null,
+        personalEmail: data.personalEmail ?? null,
         admissionYear: data.admissionYear ?? null,
         currentSemester: data.currentSemester ?? null
       }
