@@ -7,15 +7,6 @@ const CONTACT_FIELD_CONFIG = Object.freeze({
     purposeLabel: "Phone Number Verification",
     verificationSource: "PHONE_OTP",
     extractTarget: (student) => student?.phoneNumber ?? null
-  }),
-  PERSONAL_EMAIL: Object.freeze({
-    fieldName: "PERSONAL_EMAIL",
-    label: "personal email",
-    purpose: "PERSONAL_EMAIL_VERIFICATION",
-    channel: "EMAIL",
-    purposeLabel: "Personal Email Verification",
-    verificationSource: "EMAIL_OTP",
-    extractTarget: (student) => student?.personalEmail ?? null
   })
 });
 

@@ -9,7 +9,11 @@ const placementRoutes = require("./placement.routes");
 const documentRoutes = require("../modules/documents/document.routes");
 const semesterRoutes = require("../modules/semester-results/semester.routes");
 const educationRoutes = require("../modules/education/education.routes");
+<<<<<<< HEAD
 const workExperienceRoutes = require("../modules/work-experience/work-experience.routes");
+=======
+const applicationRoutes = require("../modules/applications/application.routes");
+>>>>>>> e6958904cd2adb19fab9c9e39b9eb8b4203ec830
 
 const router = express.Router();
 
@@ -20,6 +24,7 @@ router.use("/profile-requests", profileRequestRoutes);
 router.use("/identity-verification", identityVerificationRoutes);
 router.use("/companies", companyRoutes);
 router.use("/placements", placementRoutes);
+router.use("/applications", applicationRoutes);
 router.use("/documents", documentRoutes);
 router.use("/semester-results", semesterRoutes);
 router.use("/education", educationRoutes);

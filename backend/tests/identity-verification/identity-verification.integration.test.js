@@ -23,6 +23,9 @@ const {
   getLastDeliveredEmailOtpForTest
 } = require("../../src/providers/notifications/email-delivery.provider");
 const {
+  getLastDeliveredSmsOtpForTest
+} = require("../../src/providers/notifications/sms-delivery.provider");
+const {
   IdentityVerificationProvider
 } = require("../../src/providers/identity-verification/identity-verification.provider");
 const {
@@ -191,8 +194,7 @@ describe(
               : new Date("2004-09-20T00:00:00.000Z"),
             name: s.id === rahulStudent.id ? "Rahul Sharma" : "Priya Sharma",
             gender: s.id === rahulStudent.id ? "MALE" : "FEMALE",
-            phoneNumber: s.id === rahulStudent.id ? "+919876543210" : "+919876543211",
-            personalEmail: s.id === rahulStudent.id ? "rahul.personal@gmail.com" : "priya.personal@gmail.com"
+            phoneNumber: s.id === rahulStudent.id ? "+919876543210" : "+919876543211"
           }
         });
 
@@ -222,12 +224,6 @@ describe(
           where: { studentId_fieldName: { studentId: s.id, fieldName: "PHONE_NUMBER" } },
           update: { isVerified: true, isLocked: false, verificationSource: "PHONE_OTP", allowChangeRequest: false },
           create: { studentId: s.id, fieldName: "PHONE_NUMBER", isVerified: true, isLocked: false, verificationSource: "PHONE_OTP", allowChangeRequest: false }
-        });
-
-        await prisma.profileFieldStatus.upsert({
-          where: { studentId_fieldName: { studentId: s.id, fieldName: "PERSONAL_EMAIL" } },
-          update: { isVerified: true, isLocked: false, verificationSource: "EMAIL_OTP", allowChangeRequest: false },
-          create: { studentId: s.id, fieldName: "PERSONAL_EMAIL", isVerified: true, isLocked: false, verificationSource: "EMAIL_OTP", allowChangeRequest: false }
         });
       }
     });
@@ -596,43 +592,44 @@ describe(
       });
       assert.equal(phoneStatusAfterIdentity.isVerified, false);
 
-      // Edit personalEmail -> resets verification and blocks personal email login until re-verified
+      // Edit phoneNumber -> resets verification
       const editContact = await request(app)
         .patch("/api/students/me/profile")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ personalEmail: "rahul.new@gmail.com", phoneNumber: "+919876500000" });
+        .send({ phoneNumber: "+919876500000" });
       assert.equal(editContact.status, 200);
-      assert.equal(editContact.body.data.fields.PERSONAL_EMAIL.isVerified, false);
+      assert.equal(editContact.body.data.fields.PHONE_NUMBER.isVerified, false);
 
+      // Attempting login with an unregistered email fails
       const blockedLogin = await request(app)
         .post("/api/auth/login")
-        .send({ email: "rahul.new@gmail.com", password: "demo_password_1" });
-      assert.equal(blockedLogin.status, 403);
-      assert.equal(blockedLogin.body.error.code, "PERSONAL_EMAIL_UNVERIFIED");
+        .send({ email: "unregistered@example.com", password: "demo_password_1" });
+      assert.equal(blockedLogin.status, 401);
+      assert.equal(blockedLogin.body.error.code, "INVALID_CREDENTIALS");
 
-      // Re-verify personal email via OTP and confirm login works again
+      // Re-verify phoneNumber via SMS OTP
       const otpReq = await request(app)
         .post("/api/students/me/verification/request")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ fieldName: "PERSONAL_EMAIL" });
+        .send({ fieldName: "PHONE_NUMBER" });
       assert.equal(otpReq.status, 200);
       assert.equal(otpReq.body.data.devOtp, undefined);
       assert.equal(otpReq.body.data.otp, undefined);
 
-      const emailOutbox = getLastDeliveredEmailOtpForTest("rahul.new@gmail.com");
-      assert.ok(emailOutbox);
+      const smsOutbox = getLastDeliveredSmsOtpForTest("+919876500000");
+      assert.ok(smsOutbox);
 
       const otpConfirm = await request(app)
         .post("/api/students/me/verification/confirm")
         .set("Authorization", `Bearer ${rahulToken}`)
-        .send({ fieldName: "PERSONAL_EMAIL", otp: emailOutbox.otp });
+        .send({ fieldName: "PHONE_NUMBER", otp: smsOutbox.otp });
       assert.equal(otpConfirm.status, 200);
-      assert.equal(otpConfirm.body.data.fields.PERSONAL_EMAIL.isVerified, true);
-      assert.equal(otpConfirm.body.data.fields.PERSONAL_EMAIL.isLocked, false);
+      assert.equal(otpConfirm.body.data.fields.PHONE_NUMBER.isVerified, true);
+      assert.equal(otpConfirm.body.data.fields.PHONE_NUMBER.isLocked, false);
 
       const allowedLogin = await request(app)
         .post("/api/auth/login")
-        .send({ email: "rahul.new@gmail.com", password: "demo_password_1" });
+        .send({ email: "rahul@example.com", password: "demo_password_1" });
       assert.equal(allowedLogin.status, 200);
 
       // FPC cross-college isolation still blocks access to Other College Student
