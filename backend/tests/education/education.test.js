@@ -183,7 +183,6 @@ describe("Module 4: Education Profile Tests", () => {
     it("should fail validation if required fields are missing", () => {
       const payload = {
         studentId: "",
-        institutionName: "",
         degreeOrProgram: "",
         educationType: ""
       };
@@ -191,9 +190,35 @@ describe("Module 4: Education Profile Tests", () => {
       const res = validateCreateEducation(payload);
       assert.strictEqual(res.isValid, false);
       assert.ok(res.errors.some((e) => e.includes("studentId")));
-      assert.ok(res.errors.some((e) => e.includes("institutionName")));
       assert.ok(res.errors.some((e) => e.includes("degreeOrProgram")));
       assert.ok(res.errors.some((e) => e.includes("educationType")));
+    });
+
+    it("should pass validation when institutionName is omitted or null", () => {
+      const payload = {
+        studentId: "student-123",
+        institutionName: null,
+        degreeOrProgram: "B.E.",
+        educationType: "UNDERGRADUATE"
+      };
+
+      const res = validateCreateEducation(payload);
+      assert.strictEqual(res.isValid, true);
+      assert.strictEqual(res.errors.length, 0);
+    });
+
+    it("should preserve full institutionName without truncation", () => {
+      const longName = "CMR Institute of Technology Bangalore Campus - Department of Information Science and Engineering Autonomy Center";
+      const payload = {
+        studentId: "student-123",
+        institutionName: longName,
+        degreeOrProgram: "B.E.",
+        educationType: "UNDERGRADUATE"
+      };
+
+      const res = validateCreateEducation(payload);
+      assert.strictEqual(res.isValid, true);
+      assert.strictEqual(res.data.institutionName, longName);
     });
 
     it("should reject startYear > endYear", () => {

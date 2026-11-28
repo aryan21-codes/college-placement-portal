@@ -100,7 +100,9 @@ function normalizeLockStatus(status, { isCreation = false } = {}) {
 function normalizeEducationCreateInput(data = {}) {
   const normalized = {
     studentId: data.studentId || data.student_id,
-    institutionName: data.institutionName || data.institution_name || data.institution || data.college,
+    institutionName: (data.institutionName !== undefined || data.institution_name !== undefined || data.institution !== undefined || data.college !== undefined)
+      ? (data.institutionName || data.institution_name || data.institution || data.college || null)
+      : null,
     boardOrUniversity: data.boardOrUniversity || data.board_or_university || data.board || data.university,
     degreeOrProgram: data.degreeOrProgram || data.degree_or_program || data.degree || data.program,
     department: data.department,
@@ -249,7 +251,7 @@ function toPrismaEducationPayload(normalized, existing = null) {
   const payload = {
     type,
     status,
-    institutionName: normalized.institutionName,
+    institutionName: normalized.institutionName ? String(normalized.institutionName).trim() : null,
     boardOrUniversity: normalized.boardOrUniversity || null,
     degree: normalized.degreeOrProgram || null,
     department: normalized.department || null,
@@ -360,8 +362,10 @@ function validateCreateEducation(payload) {
     errors.push("studentId is required");
   }
 
-  if (!normalized.institutionName || typeof normalized.institutionName !== "string" || !normalized.institutionName.trim()) {
-    errors.push("institutionName is required");
+  if (normalized.institutionName !== undefined && normalized.institutionName !== null) {
+    if (typeof normalized.institutionName !== "string") {
+      errors.push("institutionName must be a string");
+    }
   }
 
   if (!normalized.degreeOrProgram || typeof normalized.degreeOrProgram !== "string" || !normalized.degreeOrProgram.trim()) {

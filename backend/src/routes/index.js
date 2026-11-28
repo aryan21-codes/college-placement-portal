@@ -9,6 +9,7 @@ const placementRoutes = require("./placement.routes");
 const documentRoutes = require("../modules/documents/document.routes");
 const semesterRoutes = require("../modules/semester-results/semester.routes");
 const educationRoutes = require("../modules/education/education.routes");
+const applicationRoutes = require("../modules/applications/application.routes");
 
 const router = express.Router();
 
@@ -19,6 +20,7 @@ router.use("/profile-requests", profileRequestRoutes);
 router.use("/identity-verification", identityVerificationRoutes);
 router.use("/companies", companyRoutes);
 router.use("/placements", placementRoutes);
+router.use("/applications", applicationRoutes);
 router.use("/documents", documentRoutes);
 router.use("/semester-results", semesterRoutes);
 router.use("/education", educationRoutes);
