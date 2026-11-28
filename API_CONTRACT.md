@@ -886,6 +886,157 @@ Deletes document metadata record from PostgreSQL database.
 
 ---
 
+## 9. Internship & Work Experience (Student Profile)
+
+### Base URLs
+- Primary: `/api/work-experience`
+- Aliases: `/api/internships`, `/api/experience`, `/api/students/me/experience`, `/api/students/me/work-experience`
+
+### Authentication & Ownership
+- All endpoints require: `Authorization: Bearer <token>` (`role: STUDENT`).
+- All operations are strictly scoped to the authenticated student (`req.user.studentId`). Accessing, modifying, or deleting records belonging to other students returns `403 Forbidden`.
+
+### Data Fields & UI Mapping
+| API Field (snake_case) | API Field (camelCase) | Type | Required | UI Label & Description |
+|---|---|---|---|---|
+| `company_name` | `companyName` | String | Yes | Search Company Name * |
+| `company_sector` | `companySector` | String | Yes | Select Company Sector * |
+| `job_title` | `jobTitle` | String | Yes | Enter Job Title * |
+| `job_location` | `jobLocation` | String | Yes | Enter Job Location * |
+| `position_type` | `positionType` | String | Yes | Select Position Type * (e.g., Internship, Full-Time, Part-Time, Contract) |
+| `job_function` | `jobFunction` | String | Yes | Select Job Function * |
+| `tags` | `tags` | Array of Strings | No | Select a tag multi-select dropdown (defaults to `[]`) |
+| `start_date` | `startDate` | Date (YYYY-MM-DD) | Yes | Select Start Date * |
+| `end_date` | `endDate` | Date (YYYY-MM-DD) | Conditional | Select End Date *. Required ONLY when `is_current: false`; must be `null` when `is_current: true`. Must be `>= start_date`. |
+| `is_current` | `isCurrent` | Boolean | No | "I currently work here" checkbox (default: `false`) |
+| `salary_stipend_range` | `salaryStipendRange` | String | Yes | Select Salary/Stipend Range * |
+| `description` | `description` | String / Text | No | Rich text editor for role description / responsibilities |
+| `id` | `id` | UUID | System | Primary Key |
+| `student_id` | `studentId` | UUID | System | Foreign Key referencing Student |
+| `created_at` | `createdAt` | ISO DateTime | System | Record creation timestamp |
+| `updated_at` | `updatedAt` | ISO DateTime | System | Record last update timestamp |
+
+*Note: All request payloads accept both camelCase and snake_case properties. All API responses include both camelCase and snake_case keys so the frontend can bind form values immediately.*
+
+### 1. `GET /api/work-experience`
+Fetches all internship & work experience records for the logged-in student, ordered by `is_current DESC, start_date DESC`.
+- **Auth:** `STUDENT`
+- **Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Work experience records fetched",
+  "data": [
+    {
+      "id": "76629ec6-24e0-47b2-bdcf-fcfa0e214da8",
+      "student_id": "906fa104-cd5b-42be-b1e0-c3d395a1ee35",
+      "studentId": "906fa104-cd5b-42be-b1e0-c3d395a1ee35",
+      "company_name": "Google India",
+      "companyName": "Google India",
+      "company_sector": "Technology",
+      "companySector": "Technology",
+      "job_title": "Software Engineering Intern",
+      "jobTitle": "Software Engineering Intern",
+      "job_location": "Bangalore",
+      "jobLocation": "Bangalore",
+      "position_type": "Internship",
+      "positionType": "Internship",
+      "job_function": "Software Engineering",
+      "jobFunction": "Software Engineering",
+      "tags": ["Node.js", "Distributed Systems", "TypeScript"],
+      "start_date": "2025-01-15",
+      "startDate": "2025-01-15",
+      "end_date": null,
+      "endDate": null,
+      "is_current": true,
+      "isCurrent": true,
+      "salary_stipend_range": "80,000 - 1,00,000 / month",
+      "salaryStipendRange": "80,000 - 1,00,000 / month",
+      "description": "<p>Designing high-throughput backend services</p>",
+      "created_at": "2025-01-15T10:00:00.000Z",
+      "createdAt": "2025-01-15T10:00:00.000Z",
+      "updated_at": "2025-01-15T10:00:00.000Z",
+      "updatedAt": "2025-01-15T10:00:00.000Z"
+    }
+  ]
+}
+```
+*(Returns `"data": []` when student has no experience records).*
+
+### 2. `GET /api/work-experience/:id`
+Fetches a single experience record by its UUID.
+- **Auth:** `STUDENT` (must own record)
+- **Errors:** `403 FORBIDDEN` (another student's record), `404 EXPERIENCE_NOT_FOUND`
+
+### 3. `POST /api/work-experience`
+Creates a new internship or work experience entry.
+- **Auth:** `STUDENT`
+- **Request Body (`application/json`):**
+```json
+{
+  "company_name": "Amazon",
+  "company_sector": "E-Commerce / Cloud",
+  "job_title": "SDE Intern",
+  "job_location": "Hyderabad",
+  "position_type": "Internship",
+  "job_function": "Backend Development",
+  "tags": ["AWS", "Java", "DynamoDB"],
+  "start_date": "2024-05-01",
+  "end_date": "2024-07-31",
+  "is_current": false,
+  "salary_stipend_range": "80,000 / month",
+  "description": "<p>Built event-driven microservices</p>"
+}
+```
+- **Success (`201 Created`):**
+```json
+{
+  "success": true,
+  "message": "Work experience record created",
+  "data": {
+    "id": "uuid",
+    "company_name": "Amazon",
+    "companyName": "Amazon",
+    ...
+  }
+}
+```
+- **Errors:** `400 VALIDATION_ERROR` (missing required fields, missing `end_date` when `is_current: false`, or `end_date < start_date`).
+
+### 4. `PUT /api/work-experience/:id` (and `PATCH /api/work-experience/:id`)
+Updates an existing experience record.
+- **Auth:** `STUDENT` (must own record)
+- **Partial Update:** Any subset of fields can be supplied.
+- **Conditional End Date Logic:**
+  - When `is_current: true` is passed, `end_date` is automatically cleared to `null`.
+  - When `is_current: false` is passed, `end_date` must be present (or previously set) and `>= start_date`.
+- **Success (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Work experience record updated",
+  "data": { ... }
+}
+```
+- **Errors:** `400 VALIDATION_ERROR`, `403 FORBIDDEN`, `404 EXPERIENCE_NOT_FOUND`.
+
+### 5. `DELETE /api/work-experience/:id`
+Deletes an experience record.
+- **Auth:** `STUDENT` (must own record)
+- **Success (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Work experience record deleted",
+  "data": {
+    "id": "uuid"
+  }
+}
+```
+- **Errors:** `403 FORBIDDEN`, `404 EXPERIENCE_NOT_FOUND`.
+
+---
+
 ## Notes
 
 - Replace `:id` with the actual student or company ID.

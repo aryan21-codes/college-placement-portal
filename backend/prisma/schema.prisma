@@ -220,6 +220,7 @@ model Student {
 
   fieldStatuses                 ProfileFieldStatus[]
   educationRecords              Education[]
+  workExperiences               WorkExperience[]
   profileChangeRequests         ProfileChangeRequest[]
   applications                  Application[]
   auditLogs                     AuditLog[]
@@ -569,4 +570,34 @@ model Application {
   drive   PlacementDrive @relation(fields: [driveId], references: [id])
 
   @@unique([studentId, driveId])
+}
+
+// ==========================================
+// INTERNSHIP & WORK EXPERIENCE
+// ==========================================
+
+model WorkExperience {
+  id String @id @default(uuid())
+  studentId String
+
+  companyName        String
+  companySector      String
+  jobTitle           String
+  jobLocation        String
+  positionType       String
+  jobFunction        String
+  tags               String[]  @default([])
+  startDate          DateTime  @db.Date
+  endDate            DateTime? @db.Date
+  isCurrent          Boolean   @default(false)
+  salaryStipendRange String
+  description        String?   @db.Text
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([studentId, isCurrent])
 }

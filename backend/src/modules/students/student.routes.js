@@ -7,6 +7,7 @@ const {
   uploadProfilePhoto
 } = require("../../middleware/upload.middleware");
 const studentController = require("./student.controller");
+const workExperienceRoutes = require("../work-experience/work-experience.routes");
 const {
   studentIdParamSchema,
   uploadDocumentValidationSchema,
@@ -73,6 +74,10 @@ router.post(
 );
 
 router.get("/me/education", requireRoles("STUDENT"), studentController.getOwnEducation);
+
+// Student self-service internship & work experience routes
+router.use("/me/experience", workExperienceRoutes);
+router.use("/me/work-experience", workExperienceRoutes);
 
 router.post(
   "/me/education/:educationId/documents",

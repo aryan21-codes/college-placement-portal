@@ -9,6 +9,7 @@ const placementRoutes = require("./placement.routes");
 const documentRoutes = require("../modules/documents/document.routes");
 const semesterRoutes = require("../modules/semester-results/semester.routes");
 const educationRoutes = require("../modules/education/education.routes");
+const workExperienceRoutes = require("../modules/work-experience/work-experience.routes");
 
 const router = express.Router();
 
@@ -22,5 +23,8 @@ router.use("/placements", placementRoutes);
 router.use("/documents", documentRoutes);
 router.use("/semester-results", semesterRoutes);
 router.use("/education", educationRoutes);
+router.use("/work-experience", workExperienceRoutes);
+router.use("/internships", workExperienceRoutes);
+router.use("/experience", workExperienceRoutes);
 
 module.exports = router;
