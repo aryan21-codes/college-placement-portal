@@ -10,21 +10,26 @@ function StudentLogin({ onLogin }) {
   const [resetEmail, setResetEmail] = useState('')
   const [error, setError] = useState('')
   const [resetMessage, setResetMessage] = useState('')
-
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const handleLogin = async (e) => {
     e.preventDefault()
     setError('')
     setIsSubmitting(true)
+
     try {
-      const response = await api.auth.login({ email: email.trim(), password })
+      const response = await api.auth.login({
+        email: email.trim(),
+        password
+      })
+
       const token = response?.data?.accessToken
       const user = response?.data?.user
-      if (!token) throw new Error('Login response did not include an access token.')
-      if (user?.role && user.role !== 'STUDENT') {
-        throw new Error(`This frontend currently supports STUDENT accounts. Received role: ${user.role}.`)
+
+      if (!token) {
+        throw new Error('Login response did not include an access token.')
       }
+
       auth.setToken(token)
       onLogin?.(user)
     } catch (err) {

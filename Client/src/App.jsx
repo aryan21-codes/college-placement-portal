@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import StudentLayout from './app/StudentLayout'
 import StudentLogin from './features/auth/StudentLogin'
@@ -9,11 +10,13 @@ function App() {
 
   useEffect(() => {
     let active = true
+
     const verifySession = async () => {
       if (!auth.getToken()) {
         if (active) setCheckingSession(false)
         return
       }
+
       try {
         const response = await api.auth.me()
         if (active) setSession(response?.data || null)
@@ -23,12 +26,20 @@ function App() {
         if (active) setCheckingSession(false)
       }
     }
+
     verifySession()
-    return () => { active = false }
+
+    return () => {
+      active = false
+    }
   }, [])
 
   if (checkingSession) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">Checking your session...</div>
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
+        Checking your session...
+      </div>
+    )
   }
 
   return session

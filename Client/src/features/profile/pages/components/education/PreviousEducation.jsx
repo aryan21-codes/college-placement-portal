@@ -1,9 +1,11 @@
 
 import { useEffect, useState } from 'react'
+import api from '../../../../../services/api'
 
 const initialEducation = [
   {
     id: 'class12',
+    backendId: null,
     level: 'CLASS XII',
     program: '12th',
     institution: '',
@@ -16,6 +18,7 @@ const initialEducation = [
   },
   {
     id: 'class10',
+    backendId: null,
     level: 'CLASS X',
     program: '10th',
     institution: '',
@@ -41,11 +44,48 @@ function PreviousEducation() {
   const [errors, setErrors] = useState({})
   const [previewDocument, setPreviewDocument] = useState(null)
 
+  const loadDocumentsForEducation = async (educationId, educationKey) => {
+    try {
+      const response = await api.documents.byEducation(educationId)
+      const records = Array.isArray(response?.data)
+        ? response.data
+        : []
+
+      const mappedDocuments = records.map((doc) => ({
+        id: doc.id,
+        name: doc.fileName || doc.file_name || 'Marksheet',
+        size: doc.fileSize ?? doc.file_size ?? doc.sizeBytes ?? 0,
+        type: doc.mimeType || doc.mime_type || '',
+        url: doc.fileUrl || doc.file_url || '',
+      }))
+
+      setDocuments((previous) => ({
+        ...previous,
+        [educationKey]: mappedDocuments,
+      }))
+    } catch (error) {
+      console.error('Failed to load marksheet documents:', error)
+    }
+  }
+
+  const closePreview = () => {
+    if (previewDocument?.objectUrl) {
+      URL.revokeObjectURL(previewDocument.objectUrl)
+    }
+
+    setPreviewDocument(null)
+  }
+
   // Close preview using Escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        setPreviewDocument(null)
+        setPreviewDocument((current) => {
+          if (current?.objectUrl) {
+            URL.revokeObjectURL(current.objectUrl)
+          }
+          return null
+        })
       }
     }
 
@@ -53,6 +93,86 @@ function PreviousEducation() {
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
+
+  // Load previous education and saved marksheets
+  useEffect(() => {
+    let isMounted = true
+
+    const loadPreviousEducation = async () => {
+      try {
+        const response = await api.students.myEducation()
+        const data = response?.data
+
+        const records = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.education)
+            ? data.education
+            : Array.isArray(data?.records)
+              ? data.records
+              : []
+
+        if (!isMounted) return
+
+        const updatedEducation = initialEducation.map((item) => {
+          const record = records.find((entry) =>
+            item.id === 'class12'
+              ? entry.type === 'CLASS_12'
+              : entry.type === 'CLASS_10'
+          )
+
+          if (!record) return item
+
+          return {
+            ...item,
+            backendId: record.id,
+            institution: record.institutionName || '',
+            board: record.boardOrUniversity || '',
+            program:
+              record.degree ||
+              record.degreeOrProgram ||
+              item.program,
+            branch: record.branch || item.branch,
+            educationType:
+              record.educationMode ||
+              record.studyMode ||
+              'Full Time',
+            passingYear: record.endYear
+              ? String(record.endYear)
+              : '',
+            marksObtained:
+              record.marksObtained != null
+                ? String(record.marksObtained)
+                : '',
+            totalMarks:
+              record.maximumMarks != null
+                ? String(record.maximumMarks)
+                : record.maxMarks != null
+                  ? String(record.maxMarks)
+                  : '',
+          }
+        })
+
+        setEducation(updatedEducation)
+
+        for (const item of updatedEducation) {
+          if (item.backendId && isMounted) {
+            await loadDocumentsForEducation(
+              item.backendId,
+              item.id
+            )
+          }
+        }
+      } catch (error) {
+        console.error('Failed to load previous education:', error)
+      }
+    }
+
+    loadPreviousEducation()
+
+    return () => {
+      isMounted = false
     }
   }, [])
 
@@ -90,22 +210,97 @@ function PreviousEducation() {
     setEditingId(item.id)
   }
 
-  const handleSave = (e, id) => {
+  // Save Class XII / Class X details
+  const handleSave = async (e, id) => {
     e.preventDefault()
 
     const item = education.find((entry) => entry.id === id)
 
     if (!item) return
 
+    const percentage = getPercentage(item)
+
     if (
       (item.marksObtained !== '' || item.totalMarks !== '') &&
-      getPercentage(item) === ''
+      percentage === ''
     ) {
+      setErrors((previous) => ({
+        ...previous,
+        [id]: 'Please enter valid marks and total marks.',
+      }))
       return
     }
 
-    setEditingId(null)
-    setEditSnapshot(null)
+    if (
+      !item.institution.trim() ||
+      !item.program.trim() ||
+      !item.passingYear
+    ) {
+      setErrors((previous) => ({
+        ...previous,
+        [id]: 'Please fill in the required education details.',
+      }))
+      return
+    }
+
+    try {
+      setErrors((previous) => ({
+        ...previous,
+        [id]: '',
+      }))
+
+      const payload = {
+        educationType: id === 'class12' ? 'CLASS_12' : 'CLASS_10',
+        institutionName: item.institution.trim(),
+        boardOrUniversity: item.board.trim() || undefined,
+        degreeOrProgram: item.program.trim(),
+        branch: item.branch.trim() || undefined,
+        studyMode: item.educationType,
+        endYear: Number(item.passingYear),
+        marksObtained:
+          item.marksObtained === ''
+            ? undefined
+            : Number(item.marksObtained),
+        maxMarks:
+          item.totalMarks === ''
+            ? undefined
+            : Number(item.totalMarks),
+        percentage:
+          percentage === ''
+            ? undefined
+            : Number(percentage),
+      }
+
+      const response = item.backendId
+        ? await api.education.update(item.backendId, payload)
+        : await api.education.create(payload)
+
+      const savedRecord =
+        response?.data?.education ||
+        response?.data
+
+      const savedId = savedRecord?.id || item.backendId
+
+      setEducation((previous) =>
+        previous.map((entry) =>
+          entry.id === id
+            ? { ...entry, backendId: savedId }
+            : entry
+        )
+      )
+
+      setEditingId(null)
+      setEditSnapshot(null)
+    } catch (error) {
+      console.error('Failed to save previous education:', error)
+
+      setErrors((previous) => ({
+        ...previous,
+        [id]:
+          error.message ||
+          'Failed to save education details. Please try again.',
+      }))
+    }
   }
 
   const handleCancel = () => {
@@ -121,8 +316,19 @@ function PreviousEducation() {
     setEditSnapshot(null)
   }
 
-  const handleUpload = (id, e) => {
+  // Upload marksheets to backend
+  const handleUpload = async (id, e) => {
     const files = Array.from(e.target.files || [])
+    const item = education.find((entry) => entry.id === id)
+
+    if (!item?.backendId) {
+      setErrors((previous) => ({
+        ...previous,
+        [id]: 'Please save education details before uploading a marksheet.',
+      }))
+      e.target.value = ''
+      return
+    }
 
     const validTypes = [
       'application/pdf',
@@ -130,33 +336,39 @@ function PreviousEducation() {
       'image/png',
     ]
 
-    const newFiles = []
     const messages = []
 
-    files.forEach((file) => {
+    for (const file of files) {
       if (!validTypes.includes(file.type)) {
-        messages.push(`${file.name}: Only PDF, JPG and PNG are allowed.`)
-        return
+        messages.push(
+          `${file.name}: Only PDF, JPG and PNG are allowed.`
+        )
+        continue
       }
 
       if (file.size > 5 * 1024 * 1024) {
-        messages.push(`${file.name}: File must be smaller than 5 MB.`)
-        return
+        messages.push(
+          `${file.name}: File must be smaller than 5 MB.`
+        )
+        continue
       }
 
-      newFiles.push({
-        id: `${Date.now()}-${Math.random()}`,
-        name: file.name,
-        size: file.size,
-        type: file.type,
-        url: URL.createObjectURL(file),
-      })
-    })
+      try {
+        await api.students.uploadEducationDocument(
+          item.backendId,
+          file,
+          id === 'class12'
+            ? 'CLASS_12_MARKSHEET'
+            : 'CLASS_10_MARKSHEET'
+        )
+      } catch (error) {
+        messages.push(
+          `${file.name}: ${error.message || 'Upload failed.'}`
+        )
+      }
+    }
 
-    setDocuments((previous) => ({
-      ...previous,
-      [id]: [...previous[id], ...newFiles],
-    }))
+    await loadDocumentsForEducation(item.backendId, id)
 
     setErrors((previous) => ({
       ...previous,
@@ -166,29 +378,91 @@ function PreviousEducation() {
     e.target.value = ''
   }
 
-  const handleDeleteDocument = (educationId, documentId) => {
-    const document = documents[educationId].find(
-      (item) => item.id === documentId
-    )
+  // Preview protected backend document
+  const handlePreviewDocument = async (doc) => {
+    try {
+      const blob = await api.files.authenticatedFetch(doc.url)
+      const objectUrl = URL.createObjectURL(blob)
 
-    if (document) {
-      URL.revokeObjectURL(document.url)
+      setPreviewDocument({
+        ...doc,
+        objectUrl,
+        previewUrl: objectUrl,
+        type: doc.type || blob.type,
+      })
+    } catch (error) {
+      console.error('Failed to preview document:', error)
+
+      setErrors((previous) => ({
+        ...previous,
+        [doc.educationKey]:
+          error.message || 'Unable to preview this document.',
+      }))
     }
+  }
 
-    if (previewDocument?.id === documentId) {
-      setPreviewDocument(null)
+  // Download protected backend document
+  const handleDownloadDocument = async (doc, educationKey) => {
+    try {
+      const blob = await api.files.authenticatedFetch(doc.url)
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+
+      link.href = objectUrl
+      link.download = doc.name
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+    } catch (error) {
+      console.error('Failed to download document:', error)
+
+      setErrors((previous) => ({
+        ...previous,
+        [educationKey]:
+          error.message || 'Unable to download this document.',
+      }))
     }
+  }
 
-    setDocuments((previous) => ({
-      ...previous,
-      [educationId]: previous[educationId].filter(
-        (item) => item.id !== documentId
-      ),
-    }))
+  // Delete marksheet from backend
+  const handleDeleteDocument = async (educationId, documentId) => {
+    const item = education.find((entry) => entry.id === educationId)
+
+    if (!item?.backendId) return
+
+    try {
+      await api.documents.remove(documentId)
+
+      if (previewDocument?.id === documentId) {
+        closePreview()
+      }
+
+      setDocuments((previous) => ({
+        ...previous,
+        [educationId]: previous[educationId].filter(
+          (doc) => doc.id !== documentId
+        ),
+      }))
+
+      setErrors((previous) => ({
+        ...previous,
+        [educationId]: '',
+      }))
+    } catch (error) {
+      console.error('Failed to delete marksheet:', error)
+
+      setErrors((previous) => ({
+        ...previous,
+        [educationId]:
+          error.message || 'Failed to delete the marksheet.',
+      }))
+    }
   }
 
   const formatSize = (bytes) =>
-    `${(bytes / 1024).toFixed(1)} KB`
+    `${(Number(bytes || 0) / 1024).toFixed(1)} KB`
 
   const fields = [
     { label: 'Institution', name: 'institution' },
@@ -436,19 +710,26 @@ function PreviousEducation() {
                           <div className="flex flex-wrap gap-3 text-sm">
                             <button
                               type="button"
-                              onClick={() => setPreviewDocument(doc)}
+                              onClick={() =>
+                                handlePreviewDocument({
+                                  ...doc,
+                                  educationKey: item.id,
+                                })
+                              }
                               className="font-medium text-indigo-700 hover:underline"
                             >
                               Preview
                             </button>
 
-                            <a
-                              href={doc.url}
-                              download={doc.name}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDownloadDocument(doc, item.id)
+                              }
                               className="font-medium text-indigo-700 hover:underline"
                             >
                               Download
-                            </a>
+                            </button>
 
                             <button
                               type="button"
@@ -501,7 +782,7 @@ function PreviousEducation() {
       {previewDocument && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          onClick={() => setPreviewDocument(null)}
+          onClick={closePreview}
         >
           <div
             className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
@@ -521,7 +802,7 @@ function PreviousEducation() {
 
               <button
                 type="button"
-                onClick={() => setPreviewDocument(null)}
+                onClick={closePreview}
                 aria-label="Close preview"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
               >
@@ -533,13 +814,13 @@ function PreviousEducation() {
             <div className="flex min-h-[300px] flex-1 items-center justify-center overflow-auto bg-slate-100 p-4">
               {previewDocument.type.startsWith('image/') ? (
                 <img
-                  src={previewDocument.url}
+                  src={previewDocument.previewUrl}
                   alt={previewDocument.name}
                   className="max-h-[70vh] max-w-full rounded-lg object-contain"
                 />
               ) : (
                 <iframe
-                  src={previewDocument.url}
+                  src={previewDocument.previewUrl}
                   title={previewDocument.name}
                   className="h-[70vh] w-full rounded-lg bg-white"
                 />
