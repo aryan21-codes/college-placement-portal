@@ -3,34 +3,29 @@ const ApiResponse = require("../../utils/ApiResponse");
 const ApiError = require("../../utils/ApiError");
 const asyncHandler = require("../../utils/asyncHandler");
 const {
-  validateCreateDocument,
   validateUpdateDocument
 } = require("./document.validation");
 
 /**
- * Create document metadata or process file upload
+ * Upload an education document via multipart/form-data
  */
 const createDocument = asyncHandler(async (req, res) => {
-  // If file uploaded via Multer multipart form-data
-  if (req.file) {
-    const payload = {
-      educationId: req.body.educationId || req.body.education_id,
-      semesterResultId: req.body.semesterResultId || req.body.semester_result_id || null,
-      documentType: req.body.documentType || req.body.document_type || req.body.type || "OTHER"
-    };
-
-    const doc = await documentService.createDocument(payload, req.user, req.file);
-    return ApiResponse.created(res, "Document uploaded successfully", doc);
+  if (!req.file) {
+    throw ApiError.badRequest(
+      "Document upload requires a multipart/form-data file upload",
+      null,
+      "FILE_REQUIRED"
+    );
   }
 
-  // Otherwise JSON metadata creation
-  const validation = validateCreateDocument(req.body);
-  if (!validation.isValid) {
-    throw ApiError.badRequest("Validation failed", validation.errors, "VALIDATION_ERROR");
-  }
+  const payload = {
+    educationId: req.body.educationId || req.body.education_id,
+    semesterResultId: req.body.semesterResultId || req.body.semester_result_id || null,
+    documentType: req.body.documentType || req.body.document_type || req.body.type || "OTHER"
+  };
 
-  const doc = await documentService.createDocument(validation.data, req.user);
-  return ApiResponse.created(res, "Document metadata created successfully", doc);
+  const doc = await documentService.createDocument(payload, req.user, req.file);
+  return ApiResponse.created(res, "Document uploaded successfully", doc);
 });
 
 /**
@@ -72,22 +67,6 @@ const getDocumentsByStudent = asyncHandler(async (req, res) => {
   const docs = await documentService.getDocumentsByStudent(req.params.studentId, req.user);
   return ApiResponse.ok(res, "Student documents retrieved successfully", docs);
 });
-
-/**
- * Get documents for a student
- */
-exports.getDocumentsByStudent = async (req, res) => {
-  try {
-    const docs = await documentService.getDocumentsByStudent(req.params.studentId);
-    res.json(docs.map(formatDocumentResponse));
-  } catch (error) {
-    console.error("Error fetching student documents:", error);
-    const statusCode = error.statusCode || 500;
-    res.status(statusCode).json({
-      message: error.message || "Error fetching student documents"
-    });
-  }
-};
 
 /**
  * Update document metadata

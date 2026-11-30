@@ -751,6 +751,18 @@ async function getStudentDetailsForReviewer(actor, studentId, prisma = defaultPr
         },
         orderBy: { createdAt: "asc" }
       },
+      workExperiences: {
+        orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }]
+      },
+      skills: {
+        orderBy: { createdAt: "asc" }
+      },
+      languages: {
+        orderBy: { createdAt: "asc" }
+      },
+      subjects: {
+        orderBy: { createdAt: "asc" }
+      },
       profileChangeRequests: {
         orderBy: { createdAt: "desc" },
         take: 20
@@ -767,6 +779,10 @@ async function getStudentDetailsForReviewer(actor, studentId, prisma = defaultPr
   return {
     ...formatStudentProfile(student),
     educationRecords: student.educationRecords,
+    workExperiences: student.workExperiences ?? [],
+    skills: student.skills ?? [],
+    languages: student.languages ?? [],
+    subjects: student.subjects ?? [],
     profileChangeRequests: student.profileChangeRequests
   };
 }

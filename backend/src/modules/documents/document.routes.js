@@ -1,38 +1,37 @@
 const express = require("express");
-const router = express.Router();
 const authenticate = require("../../middleware/auth.middleware");
-
-// Optional auth middleware: attach req.user if Authorization header is present
-function optionalAuth(req, res, next) {
-  if (req.user) return next();
-  const authHeader = req.headers?.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    return authenticate(req, res, next);
-  }
-  next();
-}
-
-router.use(optionalAuth);
-
+const { requireRoles } = require("../../middleware/role.middleware");
+const { uploadEducationDocument } = require("../../middleware/upload.middleware");
 const {
   createDocument,
   getDocuments,
   getDocumentById,
-  getDocumentsByStudent,
   getDocumentsByEducation,
   getDocumentsBySemesterResult,
+  getDocumentsByStudent,
   updateDocument,
   deleteDocument
 } = require("./document.controller");
 
-router.post("/", createDocument);
-router.get("/", getDocuments);
-router.get("/education/:educationId", getDocumentsByEducation);
-router.get("/semester/:semesterResultId", getDocumentsBySemesterResult);
-// Must be registered BEFORE /:id so Express does not treat 'student' as an :id parameter
-router.get("/student/:studentId", getDocumentsByStudent);
-router.get("/:id", getDocumentById);
-router.put("/:id", updateDocument);
-router.delete("/:id", deleteDocument);
+const router = express.Router();
+
+router.use(authenticate);
+
+// Specific nested filters must come before /:id
+router.get("/education/:educationId", requireRoles("STUDENT", "FPC", "ADMIN"), getDocumentsByEducation);
+router.get("/semester/:semesterResultId", requireRoles("STUDENT", "FPC", "ADMIN"), getDocumentsBySemesterResult);
+router.get("/student/:studentId", requireRoles("STUDENT", "FPC", "ADMIN"), getDocumentsByStudent);
+
+// Base document routes
+router.post(
+  "/",
+  requireRoles("STUDENT", "ADMIN"),
+  uploadEducationDocument,
+  createDocument
+);
+router.get("/", requireRoles("STUDENT", "FPC", "ADMIN"), getDocuments);
+router.get("/:id", requireRoles("STUDENT", "FPC", "ADMIN"), getDocumentById);
+router.put("/:id", requireRoles("STUDENT", "ADMIN"), updateDocument);
+router.delete("/:id", requireRoles("STUDENT", "ADMIN"), deleteDocument);
 
 module.exports = router;

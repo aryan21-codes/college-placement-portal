@@ -517,4 +517,43 @@ describe("Module 1 & 2: Student Basic Profile, Education, Documents & FPC Operat
     assert.equal(auditLogsWritten.length, 1);
     assert.equal(auditLogsWritten[0].action, "EDUCATION_VERIFIED");
   });
+
+  it("includes skills, languages, subjects, and workExperiences in reviewer GET /api/students/:id", async () => {
+    mockAuthUser("FPC", COLLEGE_ID);
+    let capturedInclude = null;
+
+    stubMethod(prisma.student, "findUnique", async ({ include }) => {
+      capturedInclude = include;
+      return {
+        ...buildStudentRecord({ collegeId: COLLEGE_ID }),
+        educationRecords: [],
+        profileChangeRequests: [],
+        skills: [{ id: "sk-1", skillName: "Node.js", proficiency: "INTERMEDIATE" }],
+        languages: [{ id: "lg-1", languageName: "English", proficiency: "FLUENT" }],
+        subjects: [{ id: "sb-1", subjectName: "DBMS" }],
+        workExperiences: [{ id: "wx-1", companyName: "Acme", jobTitle: "Intern", isCurrent: true }]
+      };
+    });
+
+    const fpcToken = signAccessToken({
+      id: FPC_USER_ID,
+      role: "FPC",
+      collegeId: COLLEGE_ID,
+      studentId: null
+    });
+
+    const res = await request(app)
+      .get(`/api/students/${STUDENT_ID}`)
+      .set("Authorization", `Bearer ${fpcToken}`);
+
+    assert.equal(res.status, 200);
+    assert.ok(capturedInclude.skills);
+    assert.ok(capturedInclude.languages);
+    assert.ok(capturedInclude.subjects);
+    assert.ok(capturedInclude.workExperiences);
+    assert.equal(res.body.data.skills.length, 1);
+    assert.equal(res.body.data.languages.length, 1);
+    assert.equal(res.body.data.subjects.length, 1);
+    assert.equal(res.body.data.workExperiences.length, 1);
+  });
 });

@@ -1,5 +1,6 @@
 process.env.NODE_ENV = "test";
 
+const crypto = require("crypto");
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const request = require("supertest");
@@ -137,7 +138,7 @@ function setupMockDatabase() {
   // Stub prisma.workExperience.create
   stubMethod(prisma.workExperience, "create", async ({ data }) => {
     const record = {
-      id: "exp-uuid-" + (inMemoryStore.length + 1),
+      id: crypto.randomUUID(),
       ...data,
       createdAt: new Date(),
       updatedAt: new Date()
@@ -471,12 +472,31 @@ describe("E2E Live API Tests: Internship & Work Experience Module", () => {
     it("5d: GET /:id returns 404 NOT_FOUND for non-existent record", async () => {
       const token = getStudentAuthToken();
       const res = await request(app)
-        .get("/api/work-experience/non-existent-uuid")
+        .get("/api/work-experience/00000000-0000-4000-8000-000000000000")
         .set("Authorization", `Bearer ${token}`);
 
       assert.strictEqual(res.status, 404);
       assert.strictEqual(res.body.success, false);
       assert.strictEqual(res.body.error.code, "EXPERIENCE_NOT_FOUND");
+    });
+
+    it("5e: rejects malformed non-UUID :id params with 400 VALIDATION_ERROR before querying DB", async () => {
+      let dbCalled = false;
+      stubMethod(prisma.workExperience, "findUnique", async () => {
+        dbCalled = true;
+        return null;
+      });
+
+      const token = getStudentAuthToken();
+      for (const method of ["get", "put", "patch", "delete"]) {
+        const res = await request(app)[method]("/api/work-experience/not-a-valid-uuid")
+          .set("Authorization", `Bearer ${token}`)
+          .send(method === "put" || method === "patch" ? { companyName: "Test" } : undefined);
+        assert.strictEqual(res.status, 400);
+        assert.strictEqual(res.body.success, false);
+        assert.strictEqual(res.body.error.code, "VALIDATION_ERROR");
+      }
+      assert.strictEqual(dbCalled, false);
     });
   });
 
