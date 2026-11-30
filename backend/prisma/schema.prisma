@@ -579,13 +579,12 @@ model Application {
 }
 
 // ==========================================
-<<<<<<< HEAD
 // INTERNSHIP & WORK EXPERIENCE
 // ==========================================
 
 model WorkExperience {
-  id String @id @default(uuid())
-  studentId String
+  id                 String    @id @default(uuid())
+  studentId          String
 
   companyName        String
   companySector      String
@@ -599,7 +598,17 @@ model WorkExperience {
   isCurrent          Boolean   @default(false)
   salaryStipendRange String
   description        String?   @db.Text
-=======
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([studentId, isCurrent])
+}
+
+// ==========================================
 // STUDENT PROFILE — SKILLS, LANGUAGES & SUBJECTS
 // ==========================================
 
@@ -641,7 +650,6 @@ model StudentSubject {
   id          String @id @default(uuid())
   studentId   String
   subjectName String
->>>>>>> e6958904cd2adb19fab9c9e39b9eb8b4203ec830
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
@@ -649,8 +657,4 @@ model StudentSubject {
   updatedAt DateTime @updatedAt
 
   @@index([studentId])
-<<<<<<< HEAD
-  @@index([studentId, isCurrent])
-=======
->>>>>>> e6958904cd2adb19fab9c9e39b9eb8b4203ec830
 }
