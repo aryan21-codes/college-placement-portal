@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import ProfileMenu from '../../../components/layout/ProfileMenu'
 import api from '../../../services/api'
 import EducationDetails from './components/education/EducationDetails'
 import InternshipWorkExperience from './components/internship/InternshipWorkExperience'
@@ -36,6 +37,13 @@ const requestFields = [
   { label: 'Gender', field: 'gender', fieldName: 'GENDER' },
 ]
 
+const GENDER_DISPLAY_LABELS = {
+  MALE: 'Male',
+  FEMALE: 'Female',
+  OTHER: 'Other',
+  PREFER_NOT_TO_SAY: 'Prefer not to say',
+}
+
 // The API client returns the parsed JSON body. Support the documented
 // envelope and common wrapped variants without assuming one nesting level.
 function getPhoneVerificationStatus(response) {
@@ -52,11 +60,11 @@ function getPhoneVerificationStatus(response) {
   ) || null
 }
 
-function StudentProfile() {
+function StudentProfile({ user, onLogout }) {
   const [activeSection, setActiveSection] = useState('Basic Details')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  // Basic Details state
+  // Basic Details (read-only; restricted fields can only change via FPC-approved Change Requests)
   const emptyBasicDetails = {
     fullName: '',
     dateOfBirth: '',
@@ -64,11 +72,7 @@ function StudentProfile() {
     college: '',
   }
 
-  const [basicDetails, setBasicDetails] = useState(emptyBasicDetails)
   const [savedBasicDetails, setSavedBasicDetails] = useState(emptyBasicDetails)
-  const [editingBasicDetails, setEditingBasicDetails] = useState(true)
-  const [basicDetailsError, setBasicDetailsError] = useState('')
-  const [basicDetailsSuccess, setBasicDetailsSuccess] = useState('')
 
   // Contact Details state
   const emptyContact = {
@@ -113,99 +117,101 @@ function StudentProfile() {
   const [profileLoading, setProfileLoading] = useState(true)
   const [profileLoadError, setProfileLoadError] = useState('')
 
-  // Fetch the authenticated student's profile when this page loads.
-  useEffect(() => {
-    let isMounted = true
-
-    const fetchStudentProfile = async () => {
-      try {
+  // Fetch the authenticated student's profile.
+  const fetchStudentProfile = useCallback(async ({ showLoading = false } = {}) => {
+    try {
+      if (showLoading) {
         setProfileLoading(true)
         setProfileLoadError('')
-
-        const response = await api.students.me()
-        const profile = response?.data
-
-        if (!profile) {
-          throw new Error('The backend returned an empty student profile.')
-        }
-
-        if (!isMounted) return
-
-        const loadedBasicDetails = {
-          fullName: profile.name || '',
-          dateOfBirth: profile.dateOfBirth
-            ? String(profile.dateOfBirth).slice(0, 10)
-            : '',
-          gender: profile.gender
-            ? profile.gender.charAt(0).toUpperCase() +
-              profile.gender.slice(1).toLowerCase()
-            : '',
-          college: profile.college?.name || '',
-        }
-
-        const loadedContact = {
-          phone: profile.phoneNumber
-            ? profile.phoneNumber.replace(/^\+91/, '')
-            : '',
-          personalEmail: profile.personalEmail || '',
-        }
-
-        setBasicDetails(loadedBasicDetails)
-        setSavedBasicDetails(loadedBasicDetails)
-        setAllowedChangeRequestFields(profile.allowedChangeRequestFields || [])
-        setEditingBasicDetails(false)
-        setContact(loadedContact)
-        setSavedContact(loadedContact)
-      } catch (error) {
-        if (isMounted) {
-          setProfileLoadError(error.message || 'Unable to load student profile.')
-        }
-      } finally {
-        if (isMounted) {
-          setProfileLoading(false)
-        }
       }
-    }
 
-    fetchStudentProfile()
+      const response = await api.students.me()
+      const profile = response?.data
 
-    return () => {
-      isMounted = false
+      if (!profile) {
+        throw new Error('The backend returned an empty student profile.')
+      }
+
+      const loadedBasicDetails = {
+        fullName: profile.name || '',
+        dateOfBirth: profile.dateOfBirth
+          ? String(profile.dateOfBirth).slice(0, 10)
+          : '',
+        gender: GENDER_DISPLAY_LABELS[profile.gender] || profile.gender || '',
+        college: profile.college?.name || '',
+      }
+
+      const loadedContact = {
+        phone: profile.phoneNumber
+          ? profile.phoneNumber.replace(/^\+91/, '')
+          : '',
+        personalEmail: profile.personalEmail || '',
+      }
+
+      setSavedBasicDetails(loadedBasicDetails)
+      setAllowedChangeRequestFields(profile.allowedChangeRequestFields || [])
+      setSavedContact(loadedContact)
+      if (showLoading) {
+        setContact(loadedContact)
+      } else {
+        setContact((prev) => (!prev.phone && !prev.personalEmail ? loadedContact : prev))
+      }
+    } catch (error) {
+      if (showLoading) {
+        setProfileLoadError(error.message || 'Unable to load student profile.')
+      } else {
+        setProfileLoadError((prev) => prev || error.message || 'Unable to load student profile.')
+      }
+    } finally {
+      setProfileLoading(false)
     }
   }, [])
 
   // Fetch the authenticated student's persisted profile change requests.
-  useEffect(() => {
-    let isMounted = true
-
-    const fetchChangeRequests = async () => {
-      try {
+  const fetchChangeRequests = useCallback(async ({ showLoading = false } = {}) => {
+    try {
+      if (showLoading) {
         setRequestsLoading(true)
-        const response = await api.profileRequests.mine({ page: 1, limit: 100 })
-        const rows = Array.isArray(response?.data) ? response.data : []
-        if (isMounted) {
-          setChangeRequests(rows.map((item) => ({
-            id: item.id,
-            fieldName: item.fieldName,
-            field: requestFields.find((field) => field.fieldName === item.fieldName)?.field || item.fieldName,
-            currentValue: item.oldValue || '',
-            requestedValue: item.requestedValue || '',
-            reason: item.reason || '',
-            status: item.status || 'PENDING',
-            submittedAt: item.createdAt || item.updatedAt || '',
-            reviewRemarks: item.reviewRemarks || '',
-          })))
-        }
-      } catch (error) {
-        if (isMounted) setRequestError(error.message || 'Unable to load change requests.')
-      } finally {
-        if (isMounted) setRequestsLoading(false)
       }
+      const response = await api.profileRequests.mine({ page: 1, limit: 100 })
+      const rows = Array.isArray(response?.data) ? response.data : []
+      setChangeRequests(rows.map((item) => ({
+        id: item.id,
+        fieldName: item.fieldName,
+        field: requestFields.find((field) => field.fieldName === item.fieldName)?.field || item.fieldName,
+        currentValue: item.oldValue || '',
+        requestedValue: item.requestedValue || '',
+        reason: item.reason || '',
+        status: item.status || 'PENDING',
+        submittedAt: item.createdAt || item.updatedAt || '',
+        reviewRemarks: item.reviewRemarks || '',
+      })))
+    } catch (error) {
+      if (showLoading) {
+        setRequestError(error.message || 'Unable to load change requests.')
+      }
+    } finally {
+      setRequestsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchStudentProfile()
+    fetchChangeRequests()
+  }, [fetchStudentProfile, fetchChangeRequests])
+
+  // Refresh profile and change requests when returning to the tab so FPC approvals appear immediately.
+  useEffect(() => {
+    const handleFocusRefresh = () => {
+      fetchStudentProfile()
+      fetchChangeRequests()
     }
 
-    fetchChangeRequests()
-    return () => { isMounted = false }
-  }, [])
+    window.addEventListener('focus', handleFocusRefresh)
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh)
+    }
+  }, [fetchStudentProfile, fetchChangeRequests])
 
   // Fetch the authenticated student's phone verification status.
   useEffect(() => {
@@ -331,69 +337,6 @@ function StudentProfile() {
     } finally {
       setOtpConfirming(false)
     }
-  }
-
-  // Basic Details handlers
-  const handleBasicDetailsChange = (e) => {
-    const { name, value } = e.target
-
-    setBasicDetails((previous) => ({
-      ...previous,
-      [name]: value,
-    }))
-  }
-
-  const handleBasicDetailsSave = (e) => {
-    e.preventDefault()
-
-    const updatedDetails = {
-      fullName: basicDetails.fullName.trim(),
-      dateOfBirth: basicDetails.dateOfBirth,
-      gender: basicDetails.gender,
-      college: basicDetails.college.trim(),
-    }
-
-    if (
-      !updatedDetails.fullName ||
-      !updatedDetails.dateOfBirth ||
-      !updatedDetails.gender ||
-      !updatedDetails.college
-    ) {
-      setBasicDetailsError('Please fill in all required fields.')
-      return
-    }
-
-    const selectedDate = new Date(
-      `${updatedDetails.dateOfBirth}T00:00:00`,
-    )
-
-    if (
-      Number.isNaN(selectedDate.getTime()) ||
-      selectedDate > new Date()
-    ) {
-      setBasicDetailsError('Please enter a valid date of birth.')
-      return
-    }
-
-    setBasicDetails(updatedDetails)
-    setSavedBasicDetails(updatedDetails)
-    setBasicDetailsError('')
-    setBasicDetailsSuccess('Basic details updated successfully!')
-    setEditingBasicDetails(false)
-  }
-
-  const handleBasicDetailsCancel = () => {
-    setBasicDetails(savedBasicDetails)
-    setBasicDetailsError('')
-    setBasicDetailsSuccess('')
-    setEditingBasicDetails(false)
-  }
-
-  const openBasicDetailsEditor = () => {
-    setBasicDetails(savedBasicDetails)
-    setBasicDetailsError('')
-    setBasicDetailsSuccess('')
-    setEditingBasicDetails(true)
   }
 
   // Contact Details handlers
@@ -565,10 +508,13 @@ function StudentProfile() {
   const handleSectionChange = (section) => {
     setActiveSection(section)
     setMobileMenuOpen(false)
-    setBasicDetailsSuccess('')
     setContactSuccess('')
     setRequestMenuOpen(false)
     closeChangeRequest()
+    if (section === 'Basic Details') {
+      fetchStudentProfile()
+      fetchChangeRequests()
+    }
   }
 
   const selectedFieldLabel =
@@ -601,9 +547,11 @@ function StudentProfile() {
             </span>
           </button>
 
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700">
-            S
-          </div>
+          <ProfileMenu
+            user={user}
+            fallbackName={savedBasicDetails.fullName}
+            onLogout={onLogout}
+          />
         </div>
       </header>
 
@@ -738,139 +686,31 @@ function StudentProfile() {
                 </div>
 
                 <section className="py-5">
-                  {basicDetailsSuccess && (
-                    <p className="mb-4 rounded-md bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                      {basicDetailsSuccess}
-                    </p>
-                  )}
-
-                  {editingBasicDetails ? (
-                    <form
-                      onSubmit={handleBasicDetailsSave}
-                      className="max-w-xl space-y-5"
-                    >
-                      <div>
-                        <label htmlFor="fullName" className="mb-2 block text-sm font-medium">
-                          Full Name *
-                        </label>
-                        <input
-                          id="fullName"
-                          name="fullName"
-                          type="text"
-                          value={basicDetails.fullName}
-                          onChange={handleBasicDetailsChange}
-                          placeholder="Enter your full name"
-                          required
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label htmlFor="dateOfBirth" className="mb-2 block text-sm font-medium">
-                          Date of Birth *
-                        </label>
-                        <input
-                          id="dateOfBirth"
-                          name="dateOfBirth"
-                          type="date"
-                          value={basicDetails.dateOfBirth}
-                          onChange={handleBasicDetailsChange}
-                          max={new Date().toISOString().split('T')[0]}
-                          required
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label htmlFor="gender" className="mb-2 block text-sm font-medium">
-                          Gender *
-                        </label>
-                        <select
-                          id="gender"
-                          name="gender"
-                          value={basicDetails.gender}
-                          onChange={handleBasicDetailsChange}
-                          required
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500"
-                        >
-                          <option value="">Select Gender</option>
-                          <option value="Male">Male</option>
-                          <option value="Female">Female</option>
-                          <option value="Other">Other</option>
-                          <option value="Prefer not to say">Prefer not to say</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label htmlFor="college" className="mb-2 block text-sm font-medium">
-                          Current / Latest College *
-                        </label>
-                        <input
-                          id="college"
-                          name="college"
-                          type="text"
-                          value={basicDetails.college}
-                          onChange={handleBasicDetailsChange}
-                          placeholder="Enter your college name"
-                          required
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500"
-                        />
-                      </div>
-
-                      {basicDetailsError && (
-                        <p className="text-sm text-red-600">
-                          {basicDetailsError}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap gap-3">
-                        <button
-                          type="submit"
-                          className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-                        >
-                          Save Changes
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleBasicDetailsCancel}
-                          className="rounded-lg border border-slate-300 px-5 py-2 text-sm hover:bg-slate-50"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <div className="space-y-5 text-sm">
-                      <div>
-                        <p className="text-slate-500">Full Name</p>
-                        <p className="mt-1 font-medium">{savedBasicDetails.fullName}</p>
-                      </div>
-
-                      <div>
-                        <p className="text-slate-500">Date of Birth</p>
-                        <p className="mt-1 font-medium">{savedBasicDetails.dateOfBirth}</p>
-                      </div>
-
-                      <div>
-                        <p className="text-slate-500">Gender</p>
-                        <p className="mt-1 font-medium">{savedBasicDetails.gender}</p>
-                      </div>
-
-                      <div>
-                        <p className="text-slate-500">Current / Latest College</p>
-                        <p className="mt-1 font-medium">{savedBasicDetails.college}</p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={openBasicDetailsEditor}
-                        className="rounded-lg border border-slate-300 px-5 py-2 text-sm text-indigo-700 hover:bg-indigo-50"
-                      >
-                        Edit Details
-                      </button>
+                  <div className="space-y-5 text-sm">
+                    <div>
+                      <p className="text-slate-500">Full Name</p>
+                      <p className="mt-1 font-medium">{savedBasicDetails.fullName || 'Not provided'}</p>
                     </div>
-                  )}
+
+                    <div>
+                      <p className="text-slate-500">Date of Birth</p>
+                      <p className="mt-1 font-medium">{savedBasicDetails.dateOfBirth || 'Not provided'}</p>
+                    </div>
+
+                    <div>
+                      <p className="text-slate-500">Gender</p>
+                      <p className="mt-1 font-medium">{savedBasicDetails.gender || 'Not provided'}</p>
+                    </div>
+
+                    <div>
+                      <p className="text-slate-500">Current / Latest College</p>
+                      <p className="mt-1 font-medium">{savedBasicDetails.college || 'Not provided'}</p>
+                    </div>
+
+                    <p className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      Full Name, Date of Birth, and Gender are restricted fields and cannot be edited directly. Submit a Change Request below for FPC review.
+                    </p>
+                  </div>
                 </section>
 
                 {/* CHANGE REQUESTS */}
@@ -878,33 +718,46 @@ function StudentProfile() {
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
                     <h2 className="text-lg font-semibold">Change requests</h2>
 
-                    <div className="relative">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
-                          setRequestMenuOpen((previous) => !previous)
-                          setRequestError('')
+                          fetchStudentProfile()
+                          fetchChangeRequests({ showLoading: true })
                         }}
-                        className="rounded-md border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50"
-                        aria-expanded={requestMenuOpen}
+                        className="rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                       >
-                        + New request
+                        Refresh
                       </button>
 
-                      {requestMenuOpen && (
-                        <div className="absolute right-0 z-20 mt-2 w-44 rounded-lg border border-slate-200 bg-white py-2 shadow-lg">
-                          {requestFields.map((item) => (
-                            <button
-                              key={item.field}
-                              type="button"
-                              onClick={() => openChangeRequest(item.field)}
-                              className="block w-full px-4 py-2 text-left text-sm hover:bg-indigo-50"
-                            >
-                              {item.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRequestMenuOpen((previous) => !previous)
+                            setRequestError('')
+                          }}
+                          className="rounded-md border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50"
+                          aria-expanded={requestMenuOpen}
+                        >
+                          + New request
+                        </button>
+
+                        {requestMenuOpen && (
+                          <div className="absolute right-0 z-20 mt-2 w-44 rounded-lg border border-slate-200 bg-white py-2 shadow-lg">
+                            {requestFields.map((item) => (
+                              <button
+                                key={item.field}
+                                type="button"
+                                onClick={() => openChangeRequest(item.field)}
+                                className="block w-full px-4 py-2 text-left text-sm hover:bg-indigo-50"
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 

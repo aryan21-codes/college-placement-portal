@@ -10,7 +10,10 @@ const navigationItems = [
   { name: 'Launchpad', icon: '🚀' },
 ]
 
-function Sidebar({ currentPage, onNavigate }) {
+function Sidebar({ currentPage, onNavigate, user }) {
+  const rawName = user?.student?.name?.trim() || user?.name?.trim() || ''
+  const displayName = rawName || user?.email || 'User'
+  const avatarInitial = rawName ? rawName.charAt(0).toUpperCase() : 'U'
   return (
     <aside className="flex min-h-screen w-64 shrink-0 flex-col border-r border-slate-200 bg-white px-5 py-6">
       <div className="mb-10">
@@ -48,11 +51,11 @@ function Sidebar({ currentPage, onNavigate }) {
       <div className="border-t border-slate-200 pt-5">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 font-semibold text-blue-700">
-            S
+            {avatarInitial}
           </div>
-          <div>
-            <p className="text-sm font-semibold text-slate-800">Student</p>
-            <p className="text-xs text-slate-500">Student Account</p>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-slate-800">{displayName}</p>
+            <p className="text-xs text-slate-500">{user?.role || 'Account'}</p>
           </div>
         </div>
       </div>
