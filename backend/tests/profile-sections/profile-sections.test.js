@@ -463,4 +463,102 @@ describe("Student Profile Sections APIs (Skills, Languages & Subjects)", () => {
       });
     });
   }
+
+  describe("Mounted Root Endpoints (/api/work-experience, /api/skills, /api/languages, /api/subjects)", () => {
+    it("mounts GET endpoints for all four modules and rejects unauthenticated requests with 401", async () => {
+      for (const path of [
+        "/api/work-experience",
+        "/api/skills",
+        "/api/languages",
+        "/api/subjects"
+      ]) {
+        const unauthRes = await request(app).get(path);
+        assert.equal(unauthRes.status, 401);
+      }
+
+      const token = mockAuth("STUDENT", { studentId: STUDENT_ID });
+      stubMethod(prisma.workExperience, "findMany", async () => []);
+      stubMethod(prisma.studentSkill, "findMany", async () => []);
+      stubMethod(prisma.studentLanguage, "findMany", async () => []);
+      stubMethod(prisma.studentSubject, "findMany", async () => []);
+
+      for (const path of [
+        "/api/work-experience",
+        "/api/skills",
+        "/api/languages",
+        "/api/subjects"
+      ]) {
+        const authRes = await request(app)
+          .get(path)
+          .set("Authorization", `Bearer ${token}`);
+        assert.equal(authRes.status, 200);
+        assert.equal(authRes.body.success, true);
+      }
+    });
+
+    it("supports both PUT and PATCH updates and enforces ownership on mounted /api/skills, /api/languages, /api/subjects", async () => {
+      const token = mockAuth("STUDENT", { studentId: STUDENT_ID });
+      const mountedSections = [
+        { path: "/api/skills", model: "studentSkill", update: { proficiency: "Expert" }, expected: { proficiency: "Expert" } },
+        { path: "/api/languages", model: "studentLanguage", update: { proficiency: "Native" }, expected: { proficiency: "Native" } },
+        { path: "/api/subjects", model: "studentSubject", update: { subjectName: "Distributed Systems" }, expected: { subjectName: "Distributed Systems" } }
+      ];
+
+      for (const sec of mountedSections) {
+        stubMethod(prisma[sec.model], "findUnique", async ({ where }) => ({
+          id: where.id,
+          studentId: where.id === OTHER_ITEM_ID ? OTHER_STUDENT_ID : STUDENT_ID
+        }));
+        stubMethod(prisma[sec.model], "findFirst", async () => null);
+        stubMethod(prisma[sec.model], "update", async ({ where, data }) => ({
+          id: where.id,
+          studentId: STUDENT_ID,
+          ...data
+        }));
+
+        const putRes = await request(app)
+          .put(`${sec.path}/${ITEM_ID}`)
+          .set("Authorization", `Bearer ${token}`)
+          .send(sec.update);
+        assert.equal(putRes.status, 200);
+        assert.deepEqual(
+          Object.fromEntries(Object.keys(sec.expected).map((k) => [k, putRes.body.data[k]])),
+          sec.expected
+        );
+
+        const patchRes = await request(app)
+          .patch(`${sec.path}/${ITEM_ID}`)
+          .set("Authorization", `Bearer ${token}`)
+          .send(sec.update);
+        assert.equal(patchRes.status, 200);
+        assert.deepEqual(
+          Object.fromEntries(Object.keys(sec.expected).map((k) => [k, patchRes.body.data[k]])),
+          sec.expected
+        );
+
+        const crossPutRes = await request(app)
+          .put(`${sec.path}/${OTHER_ITEM_ID}`)
+          .set("Authorization", `Bearer ${token}`)
+          .send(sec.update);
+        assert.equal(crossPutRes.status, 404);
+      }
+    });
+
+    it("fails closed in workExperienceService when studentId is missing on getById, update, or delete", async () => {
+      const workExperienceService = require("../../src/modules/work-experience/work-experience.service");
+
+      await assert.rejects(
+        () => workExperienceService.getWorkExperienceById(ITEM_ID, null),
+        (err) => err.code === "STUDENT_PROFILE_MISSING" && err.statusCode === 404
+      );
+      await assert.rejects(
+        () => workExperienceService.updateWorkExperience(ITEM_ID, undefined, { jobTitle: "Intern" }),
+        (err) => err.code === "STUDENT_PROFILE_MISSING" && err.statusCode === 404
+      );
+      await assert.rejects(
+        () => workExperienceService.deleteWorkExperience(ITEM_ID, ""),
+        (err) => err.code === "STUDENT_PROFILE_MISSING" && err.statusCode === 404
+      );
+    });
+  });
 });

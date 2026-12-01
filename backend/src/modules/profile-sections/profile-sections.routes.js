@@ -22,6 +22,7 @@ function createSectionRouter(sectionKey) {
 
   router.get("/", controller.list);
   router.post("/", validate(schemas.createSchema), controller.create);
+  router.put("/:id", validate(schemas.updateSchema), controller.update);
   router.patch("/:id", validate(schemas.updateSchema), controller.update);
   router.delete("/:id", validate(schemas.deleteSchema), controller.remove);
 

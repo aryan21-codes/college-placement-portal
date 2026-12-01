@@ -24,6 +24,10 @@ class WorkExperienceService {
    * Fetch a single work experience record by ID, verifying student ownership.
    */
   async getWorkExperienceById(id, studentId) {
+    if (!studentId) {
+      throw ApiError.notFound("Student profile not linked to this account", "STUDENT_PROFILE_MISSING");
+    }
+
     const record = await prisma.workExperience.findUnique({
       where: { id }
     });
@@ -32,7 +36,7 @@ class WorkExperienceService {
       throw ApiError.notFound("Work experience record not found", "EXPERIENCE_NOT_FOUND");
     }
 
-    if (studentId && record.studentId !== studentId) {
+    if (record.studentId !== studentId) {
       throw ApiError.forbidden("You can only access your own experience records", "FORBIDDEN");
     }
 
@@ -82,6 +86,10 @@ class WorkExperienceService {
    * Update an existing work experience record, verifying student ownership.
    */
   async updateWorkExperience(id, studentId, data) {
+    if (!studentId) {
+      throw ApiError.notFound("Student profile not linked to this account", "STUDENT_PROFILE_MISSING");
+    }
+
     const existing = await prisma.workExperience.findUnique({
       where: { id }
     });
@@ -90,7 +98,7 @@ class WorkExperienceService {
       throw ApiError.notFound("Work experience record not found", "EXPERIENCE_NOT_FOUND");
     }
 
-    if (studentId && existing.studentId !== studentId) {
+    if (existing.studentId !== studentId) {
       throw ApiError.forbidden("You can only modify your own experience records", "FORBIDDEN");
     }
 
@@ -131,6 +139,10 @@ class WorkExperienceService {
    * Delete a work experience record, verifying student ownership.
    */
   async deleteWorkExperience(id, studentId) {
+    if (!studentId) {
+      throw ApiError.notFound("Student profile not linked to this account", "STUDENT_PROFILE_MISSING");
+    }
+
     const existing = await prisma.workExperience.findUnique({
       where: { id }
     });
@@ -139,7 +151,7 @@ class WorkExperienceService {
       throw ApiError.notFound("Work experience record not found", "EXPERIENCE_NOT_FOUND");
     }
 
-    if (studentId && existing.studentId !== studentId) {
+    if (existing.studentId !== studentId) {
       throw ApiError.forbidden("You can only delete your own experience records", "FORBIDDEN");
     }
 
