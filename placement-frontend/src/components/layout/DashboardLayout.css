@@ -24,6 +24,11 @@
   overscroll-behavior: contain;
 }
 
+.page-content.full-bleed {
+  padding: 0;
+  background-color: #F8FAFC;
+}
+
 
 /* Temporary page placeholders */
 .placeholder-panel {

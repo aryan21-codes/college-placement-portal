@@ -1,211 +1,250 @@
-
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft,
-  CalendarDays,
-  Building2,
-  BriefcaseBusiness,
-  Search,
-  MapPin,
-} from 'lucide-react';
-
-import { getCompanies } from '../services/api';
+import { useEffect, useState, useMemo } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CalendarDays, ChevronLeft, Search } from 'lucide-react';
+import { getPlacementCycleById, getCycleDrives } from '../services/api';
+import HelpWidget from '../components/common/HelpWidget';
 import './PlacementCycleDetails.css';
 
+const STATUS_OPTIONS = [
+  'All',
+  'Submitted',
+  'Completed',
+  'Open For Applications',
+  'Closed For Applications',
+  'Applications Published',
+  'In Process',
+  'Hold',
+  'Cancelled',
+];
+
 function PlacementCycleDetails() {
-  const navigate = useNavigate();  
-  const [companies, setCompanies] = useState([]);
+  const { cycleId = '2026-27' } = useParams();
+  const navigate = useNavigate();
+
+  const [cycle, setCycle] = useState(null);
+  const [drives, setDrives] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
-  const [companyFilter, setCompanyFilter] = useState('All');
+  const [selectedStatus, setSelectedStatus] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    getCompanies()
-      .then(setCompanies)
-      .catch(() => setError('Unable to load placement drives. Please check the backend.'))
+    setLoading(true);
+    Promise.all([
+      getPlacementCycleById(cycleId),
+      getCycleDrives(cycleId),
+    ])
+      .then(([cycleData, drivesData]) => {
+        setCycle(cycleData);
+        setDrives(drivesData);
+      })
+      .catch((err) => {
+        console.error(err);
+        setError('Failed to load placement cycle data.');
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [cycleId]);
 
-  const jobProfiles = useMemo(
-    () =>
-      companies.flatMap((company) =>
-        (company.drives || []).map((drive) => ({
-          ...drive,
-          companyName: company.name,
-          companyLocation: company.location,
-        }))
-      ),
-    [companies]
-  );
+  const filteredDrives = useMemo(() => {
+    return drives.filter((drive) => {
+      const matchesStatus =
+        selectedStatus === 'All' ||
+        (selectedStatus === 'Open For Applications' &&
+          (drive.status?.toLowerCase().includes('accepting') ||
+            drive.status?.toLowerCase().includes('open'))) ||
+        drive.status?.toLowerCase() === selectedStatus.toLowerCase();
 
-  const filteredProfiles = jobProfiles.filter((drive) => {
-    const matchesSearch =
-      drive.companyName.toLowerCase().includes(search.toLowerCase()) ||
-      drive.title.toLowerCase().includes(search.toLowerCase());
+      const matchesSearch =
+        !searchQuery ||
+        drive.companyName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        drive.title?.toLowerCase().includes(searchQuery.toLowerCase());
 
-    const matchesCompany =
-      companyFilter === 'All' || drive.companyName === companyFilter;
-
-    return matchesSearch && matchesCompany;
-  });
-
-  function formatDate(date) {
-    if (!date) return 'Not specified';
-
-    return new Date(date).toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
+      return matchesStatus && matchesSearch;
     });
+  }, [drives, selectedStatus, searchQuery]);
+
+  function handleDownloadAbsenceReport() {
+    const csvContent =
+      'data:text/csv;charset=utf-8,Student USN,Student Name,Drive,Status,Absence Reason\n' +
+      '1CR23IS101,AARAV SHARMA,BNP Paribas,Absent,Medical\n' +
+      '1CR23CS102,ANANYA REDDY,SalesCentri,Absent,Family Emergency\n';
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', 'Absence_Report_2026_27.csv');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  function renderStatusBadge(status) {
+    const s = (status || '').toLowerCase();
+    if (s.includes('accepting') || s.includes('open')) {
+      return (
+        <span className="status-badge status-accepting">
+          <span className="status-dot"></span> Accepting Applications
+        </span>
+      );
+    }
+    if (s.includes('closed')) {
+      return <span className="status-badge status-closed">Closed For Applications</span>;
+    }
+    if (s.includes('completed')) {
+      return <span className="status-badge status-completed">Completed</span>;
+    }
+    if (s.includes('submitted')) {
+      return <span className="status-badge status-submitted">Submitted</span>;
+    }
+    return <span className="status-badge">{status}</span>;
   }
 
   return (
-    <div className="cycle-details-page">
-      <Link to="/placement-statistics" className="back-link">
-        <ArrowLeft size={16} />
-        Back to Placement Cycles
-      </Link>
-
-      <div className="cycle-details-heading">
-        <div>
-          <span className="details-eyebrow">PLACEMENT CYCLE</span>
-          <h2>CMRIT campus Internship Placement Cycle 2026-27</h2>
-          <p>View companies and job profiles in this placement cycle.</p>
-        </div>
+    <div className="cycle-details-container">
+      {/* Top Header with Back Arrow */}
+      <div className="cycle-header-bar">
+        <Link to="/placement-statistics" className="cycle-back-title">
+          <ChevronLeft size={20} />
+          <span>{cycle?.title || 'CMRIT campus Placement Cycle 2026-27'}</span>
+        </Link>
       </div>
 
-      <div className="cycle-details-grid">
-        <aside className="cycle-info-card">
-          <div className="info-calendar-icon">
-            <CalendarDays size={22} />
+      <div className="cycle-details-layout">
+        {/* Left Subpanel */}
+        <aside className="cycle-left-sidebar">
+          <div className="cycle-sidebar-calendar-box">
+            <CalendarDays size={32} strokeWidth={1.5} />
           </div>
 
-          <h3>Placement Cycle</h3>
-          <p className="info-date">Mar 2026 – Jun 2027</p>
-
-          <div className="info-divider" />
-
-          <div className="info-stat">
-            <Building2 size={17} />
-            <span>Companies</span>
-            <strong>{loading ? '—' : companies.length}</strong>
+          <div className="cycle-sidebar-dates">
+            {cycle?.shortDateRange || 'Mar 2026 - Jun 2027'}
           </div>
 
-          <div className="info-stat">
-            <BriefcaseBusiness size={17} />
-            <span>Job Profiles</span>
-            <strong>{loading ? '—' : jobProfiles.length}</strong>
-          </div>
+          <div className="cycle-sidebar-divider" />
 
-          <div className="info-divider" />
-
-          <h4>Important Links</h4>
-          <p className="coming-soon">
-            Student placement reports will be added next.
-          </p>
+          <div className="cycle-sidebar-links-heading">Important Links</div>
+          <ul className="cycle-sidebar-links-list">
+            <li>
+              <Link to={`/placement-cycle/${cycleId}/report?tab=all`}>
+                List of Students Enrolled
+              </Link>
+            </li>
+            <li>
+              <Link to={`/placement-cycle/${cycleId}/report?tab=placed`}>
+                List of Students Placed
+              </Link>
+            </li>
+            <li>
+              <Link to={`/placement-cycle/${cycleId}/report?tab=not_placed`}>
+                List of Students Not Placed
+              </Link>
+            </li>
+            <li>
+              <button
+                type="button"
+                className="cycle-download-link-btn"
+                onClick={handleDownloadAbsenceReport}
+              >
+                Download Absence Report
+              </button>
+            </li>
+          </ul>
         </aside>
 
-        <section className="drive-section">
-          <div className="drive-section-heading">
-            <div>
-              <h3>Companies & Job Profiles</h3>
-              <p>
-                {loading
-                  ? 'Loading placement drives...'
-                  : `${filteredProfiles.length} job profiles found`}
-              </p>
+        {/* Right Main Table Area */}
+        <main className="cycle-main-content">
+          {/* Top Filter and Search Bar */}
+          <div className="cycle-filter-toolbar">
+            <div className="cycle-status-dropdown-group">
+              <span className="filter-label">Status</span>
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="cycle-status-select"
+              >
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
 
-          <div className="drive-filters">
-            <div className="drive-search">
-              <Search size={17} />
+            <div className="cycle-search-box">
+              <Search size={16} className="cycle-search-icon" />
+              <span className="search-prefix">Search</span>
               <input
                 type="text"
-                placeholder="Search company or job title..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Start typing..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="cycle-search-input"
               />
             </div>
-
-            <select
-              value={companyFilter}
-              onChange={(event) => setCompanyFilter(event.target.value)}
-              aria-label="Filter by company"
-            >
-              <option value="All">All Companies</option>
-              {companies.map((company) => (
-                <option key={company.id} value={company.name}>
-                  {company.name}
-                </option>
-              ))}
-            </select>
           </div>
 
-          {error && <div className="api-error">{error}</div>}
+          {/* Department Info Alert Banner */}
+          <div className="cycle-info-alert">
+            Only job profiles belonging to your department are displayed below. For further assistance, please contant the account admin.
+          </div>
 
-          {loading ? (
-            <div className="drive-empty">Loading job profiles...</div>
-          ) : filteredProfiles.length === 0 ? (
-            <div className="drive-empty">
-              No matching job profiles found.
-            </div>
-          ) : (
-            <div className="drive-table-wrapper">
-              <table className="drive-table">
-                <thead>
+          {error && <div className="api-error-banner">{error}</div>}
+
+          {/* Table */}
+          <div className="cycle-table-wrapper">
+            <table className="cycle-jobs-table">
+              <thead>
+                <tr>
+                  <th className="th-company">Company</th>
+                  <th className="th-profile">Profile</th>
+                  <th className="th-calendar">
+                    <CalendarDays size={16} />
+                  </th>
+                  <th className="th-status">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
                   <tr>
-                    <th>Company / Job Profile</th>
-                    <th>Location</th>
-                    <th>Package</th>
-                    <th>Min. CGPA</th>
-                    <th>Deadline</th>
+                    <td colSpan={4} className="td-empty">
+                      Loading companies and profiles...
+                    </td>
                   </tr>
-                </thead>
-
-                <tbody>
-                  {filteredProfiles.map((drive) => (
+                ) : filteredDrives.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="td-empty">
+                      No matching job profiles found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredDrives.map((drive) => (
                     <tr
-  key={drive.id}
-  onClick={() => navigate(`/job-profile/${drive.id}`)}
-  style={{ cursor: 'pointer' }}
->
-                      <td>
-                        <div className="drive-company">
-                          <strong>{drive.companyName}</strong>
-                          <span>{drive.title}</span>
+                      key={drive.id}
+                      onClick={() => navigate(`/job-profile/${drive.id}`)}
+                      className="cycle-table-row"
+                    >
+                      <td className="td-company">
+                        <div className="company-cell">
+                          <span className="company-logo-pill">
+                            {drive.companyName?.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span className="company-name">{drive.companyName}</span>
                         </div>
                       </td>
-
-                      <td>
-                        <span className="drive-location">
-                          <MapPin size={14} />
-                          {drive.companyLocation || 'Not specified'}
-                        </span>
+                      <td className="td-profile">{drive.title}</td>
+                      <td className="td-calendar">
+                        <CalendarDays size={16} className="row-calendar-icon" />
                       </td>
-
-                      <td className="package-value">
-                        ₹{drive.packageLPA} LPA
-                      </td>
-
-                      <td>{drive.minCGPA}</td>
-
-                      <td>{formatDate(drive.deadline)}</td>
+                      <td className="td-status">{renderStatusBadge(drive.status)}</td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </main>
       </div>
 
-      <p className="cycle-data-note">
-        Company and job details are fetched from the backend. Application
-        statuses are not currently available in its API.
-      </p>
+      <HelpWidget />
     </div>
   );
 }

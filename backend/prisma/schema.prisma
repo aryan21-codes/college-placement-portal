@@ -8,67 +8,322 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+model User {
+  id                   String                 @id @default(uuid())
+  email                String                 @unique
+  password             String
+  role                 Role                   @default(STUDENT)
+  createdAt            DateTime               @default(now())
+  collegeId            String?
+  isActive             Boolean                @default(true)
+  passwordHash         String?
+  updatedAt            DateTime               @default(now())
+  EducationDocument    EducationDocument[]
+  ProfileChangeRequest ProfileChangeRequest[]
+  student              Student?
+  College              College?               @relation(fields: [collegeId], references: [id])
+
+  @@index([collegeId, role])
+}
+
+model Student {
+  id                   String                 @id @default(uuid())
+  userId               String                 @unique
+  usn                  String                 @unique
+  name                 String
+  branch               String
+  batch                Int
+  cgpa                 Float
+  admissionYear        Int?
+  collegeId            String?
+  createdAt            DateTime               @default(now())
+  currentSemester      Int?
+  dateOfBirth          DateTime?
+  department           String                 @default("ISE")
+  gender               String?
+  identityVerified     Boolean                @default(false)
+  personalEmail        String?
+  phoneNumber          String?
+  profileImageUrl      String?
+  supersetId           String?
+  course               String?
+  program              String?
+  category             String?
+  currentAddress       String?
+  permanentAddress     String?
+  tenthPercentage      Float?
+  tenthBoard           String?
+  tenthPassingYear     Int?
+  twelfthPercentage    Float?
+  twelfthBoard         String?
+  twelfthPassingYear   Int?
+  isLateralEntry       Boolean?               @default(false)
+  hasBacklogs          Boolean?               @default(false)
+  collegeName          String?
+  resumeFileName       String?
+  resumeUrl            String?
+  updatedAt            DateTime               @default(now())
+  applications         Application[]
+  Education            Education[]
+  ProfileChangeRequest ProfileChangeRequest[]
+  cycleEnrollments     StudentPlacementCycle[]
+  offers               Offer[]
+  College              College?               @relation(fields: [collegeId], references: [id])
+  user                 User                   @relation(fields: [userId], references: [id])
+
+  @@index([collegeId])
+  @@index([department, batch])
+}
+
+model Company {
+  id       String           @id @default(uuid())
+  name     String
+  website  String?
+  location String?
+  logoUrl  String?
+  drives   PlacementDrive[]
+}
+
+model PlacementCycle {
+  id          String                  @id @default(uuid())
+  title       String
+  slug        String                  @unique
+  startDate   DateTime
+  endDate     DateTime
+  description String?
+  isCurrent   Boolean                 @default(false)
+  drives      PlacementDrive[]
+  enrollments StudentPlacementCycle[]
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @default(now()) @updatedAt
+}
+
+model PlacementDrive {
+  id            String                  @id @default(uuid())
+  companyId     String
+  cycleId       String?
+  title         String
+  packageLPA    Float                   @default(0)
+  ctcRange      String?
+  minCGPA       Float                   @default(0)
+  deadline      DateTime?
+  status        String                  @default("Accepting Applications")
+  jobType       String                  @default("Full Time")
+  jobSource     String                  @default("Campus Placement")
+  location      String?
+  dateOfVisit   String?
+  collaborators Json?
+  stages        Json?
+  applications  Application[]
+  offers        Offer[]
+  attachments   DriveAttachment[]
+  company       Company                 @relation(fields: [companyId], references: [id])
+  cycle         PlacementCycle?         @relation(fields: [cycleId], references: [id])
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @default(now()) @updatedAt
+}
+
+model DriveAttachment {
+  id         String         @id @default(uuid())
+  driveId    String
+  fileName   String
+  fileType   String         @default("application/pdf")
+  fileSize   Int
+  fileData   Bytes
+  uploadedAt DateTime       @default(now())
+  drive      PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@index([driveId])
+}
+
+model StudentPlacementCycle {
+  id         String         @id @default(uuid())
+  studentId  String
+  cycleId    String
+  enrolledAt DateTime       @default(now())
+  student    Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  cycle      PlacementCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, cycleId])
+  @@index([cycleId])
+  @@index([studentId])
+}
+
+model Offer {
+  id         String         @id @default(uuid())
+  studentId  String
+  driveId    String
+  offeredCTC String?
+  ctcValue   Float?
+  location   String?
+  offerDate  DateTime       @default(now())
+  student    Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  drive      PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, driveId])
+  @@index([studentId])
+  @@index([driveId])
+}
+
+model Application {
+  id             String            @id @default(uuid())
+  studentId      String
+  driveId        String
+  status         ApplicationStatus @default(APPLIED)
+  stage          Int               @default(0)
+  resumeFileName String?
+  appliedAt      DateTime          @default(now())
+  drive          PlacementDrive    @relation(fields: [driveId], references: [id])
+  student        Student           @relation(fields: [studentId], references: [id])
+
+  @@unique([studentId, driveId])
+}
+
+model College {
+  id        String    @id
+  name      String
+  code      String    @unique
+  city      String?
+  state     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime
+  Student   Student[]
+  User      User[]
+}
+
+model Education {
+  id                String              @id
+  studentId         String
+  type              EducationType
+  status            EducationStatus     @default(COMPLETED)
+  institutionName   String
+  boardOrUniversity String?
+  degree            String?
+  department        String?
+  branch            String?
+  educationMode     String?
+  startYear         Int?
+  endYear           Int?
+  rollNumber        String?
+  percentage        Float?
+  cgpa              Float?
+  marksObtained     Float?
+  maximumMarks      Float?
+  currentSemester   Int?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime
+  Student           Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  EducationDocument EducationDocument[]
+  SemesterResult    SemesterResult[]
+
+  @@unique([studentId, type])
+  @@index([studentId])
+}
+
+model EducationDocument {
+  id                 String             @id
+  educationId        String
+  semesterResultId   String?
+  type               DocumentType
+  fileName           String
+  storageKey         String             @unique
+  fileUrl            String?
+  mimeType           String
+  sizeBytes          Int
+  verificationStatus VerificationStatus @default(PENDING)
+  uploadedById       String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime
+  Education          Education          @relation(fields: [educationId], references: [id], onDelete: Cascade)
+  SemesterResult     SemesterResult?    @relation(fields: [semesterResultId], references: [id])
+  User               User?              @relation(fields: [uploadedById], references: [id])
+
+  @@index([educationId])
+  @@index([semesterResultId])
+  @@index([uploadedById])
+}
+
+model ProfileChangeRequest {
+  id             String              @id
+  studentId      String
+  fieldName      String
+  oldValue       String?
+  requestedValue String
+  reason         String
+  status         ChangeRequestStatus @default(PENDING)
+  reviewedById   String?
+  reviewRemarks  String?
+  reviewedAt     DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime
+  User           User?               @relation(fields: [reviewedById], references: [id])
+  Student        Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([studentId, status])
+}
+
+model SemesterResult {
+  id                String              @id
+  educationId       String
+  semesterNumber    Int
+  sgpa              Float?
+  cgpa              Float?
+  ongoingBacklogs   Int                 @default(0)
+  totalBacklogs     Int                 @default(0)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime
+  EducationDocument EducationDocument[]
+  Education         Education           @relation(fields: [educationId], references: [id], onDelete: Cascade)
+
+  @@unique([educationId, semesterNumber])
+}
+
 enum Role {
   STUDENT
   ADMIN
+  FPC
 }
 
 enum ApplicationStatus {
   APPLIED
+  IN_REVIEW
   SHORTLISTED
   SELECTED
   REJECTED
   WITHDRAWN
 }
 
-model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  role      Role     @default(STUDENT)
-  student   Student?
-  createdAt DateTime @default(now())
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
-model Student {
-  id           String        @id @default(uuid())
-  userId       String        @unique
-  usn          String        @unique
-  name         String
-  branch       String
-  batch        Int
-  cgpa         Float
-  user         User          @relation(fields: [userId], references: [id])
-  applications Application[]
+enum DocumentType {
+  CLASS_10_MARKSHEET
+  CLASS_12_MARKSHEET
+  SEMESTER_MARKSHEET
+  DEGREE_CERTIFICATE
+  OTHER
 }
 
-model Company {
-  id      String          @id @default(uuid())
-  name    String
-  website String?
-  location String?
-  drives  PlacementDrive[]
+enum EducationStatus {
+  PURSUING
+  COMPLETED
+  DISCONTINUED
 }
 
-model PlacementDrive {
-  id        String        @id @default(uuid())
-  companyId String
-  title     String
-  packageLPA Float
-  minCGPA   Float
-  deadline  DateTime
-  company   Company       @relation(fields: [companyId], references: [id])
-  applications Application[]
+enum EducationType {
+  CLASS_10
+  CLASS_12
+  UNDERGRADUATE
+  POSTGRADUATE
+  DIPLOMA
 }
 
-model Application {
-  id        String            @id @default(uuid())
-  studentId String
-  driveId   String
-  status    ApplicationStatus @default(APPLIED)
-  appliedAt DateTime          @default(now())
-  student   Student           @relation(fields: [studentId], references: [id])
-  drive     PlacementDrive    @relation(fields: [driveId], references: [id])
-
-  @@unique([studentId, driveId])
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
 }

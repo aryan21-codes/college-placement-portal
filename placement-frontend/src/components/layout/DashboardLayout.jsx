@@ -1,9 +1,6 @@
-
 import { Outlet, useLocation } from 'react-router-dom';
-
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
-
 import './DashboardLayout.css';
 
 const pageDetails = {
@@ -11,14 +8,6 @@ const pageDetails = {
     title: 'Dashboard',
     subtitle: 'Welcome to your placement management workspace.',
   },
-  '/placement-statistics': {
-    title: 'Placement Statistics',
-    subtitle: 'Explore placement cycles and placement records.',
-  },
-  '/placement-cycle/2026-27': {
-  title: 'Placement Cycle',
-  subtitle: 'CMRIT campus Internship Placement Cycle 2026-27',
-},
   '/student-statistics': {
     title: 'Student Statistics',
     subtitle: 'View student placement information.',
@@ -36,24 +25,29 @@ const pageDetails = {
 function DashboardLayout() {
   const location = useLocation();
 
-  const currentPage = location.pathname.startsWith('/job-profile/')
-  ? {
-      title: 'Job Profile',
-      subtitle: 'View company and job profile details.',
-    }
-  : pageDetails[location.pathname] || pageDetails['/'];
+  // Placement portal screens have their own headers matching the screenshots
+  const isPlacementFlow =
+    location.pathname === '/' ||
+    location.pathname === '/placement-statistics' ||
+    location.pathname.startsWith('/placement-cycle') ||
+    location.pathname.startsWith('/job-profile') ||
+    location.pathname.startsWith('/placement-report');
+
+  const currentPage = pageDetails[location.pathname] || pageDetails['/'];
 
   return (
     <div className="app-layout">
       <Sidebar />
 
       <div className="main-area">
-        <Topbar
-          title={currentPage.title}
-          subtitle={currentPage.subtitle}
-        />
+        {!isPlacementFlow && (
+          <Topbar
+            title={currentPage.title}
+            subtitle={currentPage.subtitle}
+          />
+        )}
 
-        <main className="page-content">
+        <main className={`page-content ${isPlacementFlow ? 'full-bleed' : ''}`}>
           <Outlet />
         </main>
       </div>

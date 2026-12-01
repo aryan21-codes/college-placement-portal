@@ -1,102 +1,56 @@
-
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  CalendarDays,
-  Building2,
-  BriefcaseBusiness,
-  ArrowRight,
-} from 'lucide-react';
-
-import { getCompanies } from '../services/api';
+import { CalendarDays } from 'lucide-react';
+import { getPlacementCycles } from '../services/api';
+import HelpWidget from '../components/common/HelpWidget';
 import './PlacementCycles.css';
 
 function PlacementCycles() {
-  const [companies, setCompanies] = useState([]);
+  const [cycles, setCycles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    getCompanies()
-      .then((data) => setCompanies(data))
-      .catch(() => setError('Unable to load company data. Check the backend server.'))
+    getPlacementCycles()
+      .then((data) => setCycles(data))
+      .catch(() => setError('Unable to load placement cycles. Please check backend server.'))
       .finally(() => setLoading(false));
   }, []);
 
-  const totalDrives = companies.reduce(
-    (total, company) => total + (company.drives?.length || 0),
-    0
-  );
-
   return (
-    <div className="cycles-page">
-      <div className="cycles-heading">
-        <div>
-          <h2>Placement Cycle</h2>
-          <p>View and manage placement cycles for your institution.</p>
-        </div>
-      </div>
+    <div className="cycles-page-container">
+      <div className="cycles-page-inner">
+        <div className="cycles-card-container">
+          <h2 className="cycles-page-title">Placement Cycle</h2>
 
-      {error && <div className="api-error">{error}</div>}
+          {error && <div className="api-error-banner">{error}</div>}
 
-      <div className="cycle-list">
-        <Link
-          to="/placement-cycle/2026-27"
-          className="cycle-card"
-        >
-          <div className="cycle-icon">
-            <CalendarDays size={25} />
-          </div>
+          {loading ? (
+            <div className="cycles-loading">Loading placement cycles...</div>
+          ) : (
+            <div className="cycles-list">
+              {cycles.map((cycle) => (
+                <Link
+                  key={cycle.id || cycle.slug}
+                  to={`/placement-cycle/${cycle.slug || cycle.id}`}
+                  className="cycle-card-item"
+                >
+                  <div className="cycle-calendar-box">
+                    <CalendarDays size={26} strokeWidth={1.75} />
+                  </div>
 
-          <div className="cycle-information">
-            <span className="cycle-label">PLACEMENT CYCLE</span>
-
-            <h3>
-              CMRIT campus Internship Placement Cycle 2026-27
-            </h3>
-
-            <div className="cycle-meta">
-              <span>
-                <CalendarDays size={15} />
-                Mar 2026 – Jun 2027
-              </span>
-
-              <span>
-                <Building2 size={15} />
-                {loading ? 'Loading...' : `${companies.length} Companies`}
-              </span>
-
-              <span>
-                <BriefcaseBusiness size={15} />
-                {loading ? 'Loading...' : `${totalDrives} Job Profiles`}
-              </span>
+                  <div className="cycle-text-block">
+                    <h3 className="cycle-title">{cycle.title}</h3>
+                    <p className="cycle-date-range">{cycle.dateRange || cycle.shortDateRange}</p>
+                  </div>
+                </Link>
+              ))}
             </div>
-          </div>
-
-          <div className="cycle-arrow">
-            <ArrowRight size={20} />
-          </div>
-        </Link>
+          )}
+        </div>
       </div>
 
-      {!loading && companies.length > 0 && (
-        <div className="connected-companies">
-          <h3>Companies connected to the backend</h3>
-
-          <div className="company-chips">
-            {companies.map((company) => (
-              <span className="company-chip" key={company.id}>
-                {company.name}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <p className="cycle-note">
-        Cycle name and dates are demo information. Company and job
-        profile counts are fetched from the backend.
-      </p>
+      <HelpWidget />
     </div>
   );
 }

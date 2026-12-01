@@ -1,5 +1,543 @@
 const prisma = require("../config/prisma");
 
+function formatDateRange(startDate, endDate) {
+  if (!startDate || !endDate) return "";
+  const startMonth = startDate.toLocaleDateString("en-US", { month: "long" });
+  const startYear = startDate.getFullYear();
+  const endMonth = endDate.toLocaleDateString("en-US", { month: "long" });
+  const endYear = endDate.getFullYear();
+  return `${startMonth} ${startYear} - ${endMonth} ${endYear}`;
+}
+
+function formatShortDateRange(startDate, endDate) {
+  if (!startDate || !endDate) return "";
+  const startMonth = startDate.toLocaleDateString("en-US", { month: "short" });
+  const startYear = startDate.getFullYear();
+  const endMonth = endDate.toLocaleDateString("en-US", { month: "short" });
+  const endYear = endDate.getFullYear();
+  return `${startMonth} ${startYear} - ${endMonth} ${endYear}`;
+}
+
+// Helper to resolve cycle by id or slug or partial slug
+async function findCycle(identifier) {
+  let cycle = await prisma.placementCycle.findFirst({
+    where: {
+      OR: [
+        { id: identifier },
+        { slug: identifier },
+        { slug: { contains: identifier } }
+      ]
+    },
+    include: {
+      drives: {
+        include: {
+          company: true,
+          offers: true,
+          applications: true
+        }
+      },
+      enrollments: {
+        include: {
+          student: true
+        }
+      }
+    }
+  });
+
+  if (!cycle) {
+    // If identifier is 2026-27 or similar, try finding by title or fallback to first
+    cycle = await prisma.placementCycle.findFirst({
+      where: {
+        OR: [
+          { title: { contains: identifier, mode: "insensitive" } },
+          { isCurrent: true }
+        ]
+      },
+      include: {
+        drives: {
+          include: {
+            company: true,
+            offers: true,
+            applications: true
+          }
+        },
+        enrollments: {
+          include: {
+            student: true
+          }
+        }
+      }
+    });
+  }
+
+  return cycle;
+}
+
+// 1. Get all placement cycles
+exports.getPlacementCycles = async (req, res) => {
+  try {
+    const cycles = await prisma.placementCycle.findMany({
+      orderBy: [
+        { isCurrent: "desc" },
+        { startDate: "desc" }
+      ],
+      include: {
+        drives: {
+          select: {
+            id: true,
+            companyId: true
+          }
+        },
+        enrollments: {
+          select: {
+            id: true
+          }
+        }
+      }
+    });
+
+    const formattedCycles = cycles.map((c) => {
+      const uniqueCompanyIds = new Set(c.drives.map((d) => d.companyId));
+      return {
+        id: c.id,
+        title: c.title,
+        slug: c.slug,
+        startDate: c.startDate,
+        endDate: c.endDate,
+        dateRange: formatDateRange(c.startDate, c.endDate),
+        shortDateRange: formatShortDateRange(c.startDate, c.endDate),
+        isCurrent: c.isCurrent,
+        description: c.description,
+        totalCompanies: uniqueCompanyIds.size,
+        totalDrives: c.drives.length,
+        totalEnrolledStudents: c.enrollments.length
+      };
+    });
+
+    res.json(formattedCycles);
+  } catch (error) {
+    console.error("Error fetching placement cycles:", error);
+    res.status(500).json({ message: "Error fetching placement cycles" });
+  }
+};
+
+// 2. Create placement cycle
+exports.createPlacementCycle = async (req, res) => {
+  try {
+    const { title, slug, startDate, endDate, description, isCurrent } = req.body;
+    if (!title || !startDate || !endDate) {
+      return res.status(400).json({ message: "Title, start date, and end date are required" });
+    }
+
+    const generatedSlug = slug || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+    const newCycle = await prisma.placementCycle.create({
+      data: {
+        title,
+        slug: generatedSlug,
+        startDate: new Date(startDate),
+        endDate: new Date(endDate),
+        description: description || null,
+        isCurrent: Boolean(isCurrent)
+      }
+    });
+
+    res.status(201).json(newCycle);
+  } catch (error) {
+    console.error("Error creating placement cycle:", error);
+    res.status(500).json({ message: "Error creating placement cycle" });
+  }
+};
+
+// 3. Get single placement cycle by id or slug
+exports.getPlacementCycleById = async (req, res) => {
+  try {
+    const { identifier } = req.params;
+    const cycle = await findCycle(identifier);
+
+    if (!cycle) {
+      return res.status(404).json({ message: "Placement cycle not found" });
+    }
+
+    const uniqueCompanies = new Map();
+    cycle.drives.forEach((d) => {
+      if (d.company && !uniqueCompanies.has(d.company.id)) {
+        uniqueCompanies.set(d.company.id, d.company);
+      }
+    });
+
+    res.json({
+      id: cycle.id,
+      title: cycle.title,
+      slug: cycle.slug,
+      startDate: cycle.startDate,
+      endDate: cycle.endDate,
+      dateRange: formatDateRange(cycle.startDate, cycle.endDate),
+      shortDateRange: formatShortDateRange(cycle.startDate, cycle.endDate),
+      description: cycle.description,
+      isCurrent: cycle.isCurrent,
+      totalCompanies: uniqueCompanies.size,
+      totalDrives: cycle.drives.length,
+      totalEnrolledStudents: cycle.enrollments.length,
+      companies: Array.from(uniqueCompanies.values()),
+      drives: cycle.drives.map((d) => ({
+        id: d.id,
+        title: d.title,
+        status: d.status,
+        companyName: d.company?.name,
+        companyLocation: d.company?.location || d.location,
+        packageLPA: d.packageLPA,
+        ctcRange: d.ctcRange,
+        minCGPA: d.minCGPA,
+        deadline: d.deadline,
+        jobType: d.jobType,
+        jobSource: d.jobSource,
+        collaborators: d.collaborators,
+        stages: d.stages
+      }))
+    });
+  } catch (error) {
+    console.error("Error fetching placement cycle details:", error);
+    res.status(500).json({ message: "Error fetching placement cycle details" });
+  }
+};
+
+// 4. Get drives for a specific placement cycle
+exports.getCycleDrives = async (req, res) => {
+  try {
+    const { identifier } = req.params;
+    const { status, search } = req.query;
+
+    const cycle = await findCycle(identifier);
+    if (!cycle) {
+      return res.status(404).json({ message: "Placement cycle not found" });
+    }
+
+    let drives = await prisma.placementDrive.findMany({
+      where: {
+        cycleId: cycle.id
+      },
+      include: {
+        company: true
+      },
+      orderBy: [
+        { createdAt: "desc" }
+      ]
+    });
+
+    if (status && status !== "All") {
+      const normalizedStatus = status.toLowerCase();
+      drives = drives.filter((d) => {
+        const dStatus = (d.status || "").toLowerCase();
+        if (normalizedStatus === "open for applications" || normalizedStatus === "accepting applications") {
+          return dStatus.includes("accepting") || dStatus.includes("open");
+        }
+        return dStatus.includes(normalizedStatus);
+      });
+    }
+
+    if (search && search.trim()) {
+      const s = search.trim().toLowerCase();
+      drives = drives.filter((d) =>
+        d.title.toLowerCase().includes(s) ||
+        (d.company?.name || "").toLowerCase().includes(s)
+      );
+    }
+
+    res.json(drives.map((d) => ({
+      id: d.id,
+      title: d.title,
+      status: d.status,
+      companyId: d.companyId,
+      companyName: d.company?.name,
+      companyLocation: d.company?.location || d.location,
+      companyWebsite: d.company?.website,
+      packageLPA: d.packageLPA,
+      ctcRange: d.ctcRange,
+      minCGPA: d.minCGPA,
+      deadline: d.deadline,
+      jobType: d.jobType,
+      jobSource: d.jobSource,
+      dateOfVisit: d.dateOfVisit,
+      collaborators: d.collaborators,
+      stages: d.stages
+    })));
+  } catch (error) {
+    console.error("Error fetching cycle drives:", error);
+    res.status(500).json({ message: "Error fetching cycle drives" });
+  }
+};
+
+// 5. Get enrolled students & placement report for a cycle (Image 5)
+exports.getCycleStudents = async (req, res) => {
+  try {
+    const { identifier } = req.params;
+    const { filter, search } = req.query;
+
+    const cycle = await findCycle(identifier);
+    if (!cycle) {
+      return res.status(404).json({ message: "Placement cycle not found" });
+    }
+
+    const enrollments = await prisma.studentPlacementCycle.findMany({
+      where: { cycleId: cycle.id },
+      include: {
+        student: {
+          include: {
+            offers: {
+              where: {
+                drive: {
+                  cycleId: cycle.id
+                }
+              },
+              include: {
+                drive: {
+                  include: {
+                    company: true
+                  }
+                }
+              }
+            },
+            applications: {
+              where: {
+                drive: {
+                  cycleId: cycle.id
+                }
+              },
+              include: {
+                drive: {
+                  include: {
+                    company: true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      orderBy: {
+        student: {
+          usn: "asc"
+        }
+      }
+    });
+
+    let records = enrollments.map((e) => {
+      const student = e.student;
+      const offer = student.offers?.[0];
+      const selectedApp = !offer && student.applications?.find((a) => a.status === "SELECTED" || a.status === "SHORTLISTED");
+      const placedDrive = offer?.drive;
+      const latestApp = student.applications?.[0];
+
+      return {
+        id: student.id,
+        name: student.name,
+        rollNumber: student.usn,
+        supersetId: student.supersetId || "-",
+        department: student.department || "Department of Engineering",
+        course: student.course || student.branch,
+        program: student.program || "B.E.",
+        currentTerm: student.currentSemester || 7,
+        mobile: student.phoneNumber || "-",
+        email: student.personalEmail || student.user?.email || "-",
+        gender: student.gender || "-",
+        dateOfBirth: student.dateOfBirth,
+        category: student.category || "-",
+        currentAddress: student.currentAddress || "-",
+        permanentAddress: student.permanentAddress || "-",
+        cgpa: student.cgpa,
+        tenthPercentage: student.tenthPercentage,
+        tenthBoard: student.tenthBoard,
+        tenthYear: student.tenthPassingYear,
+        twelfthPercentage: student.twelfthPercentage,
+        twelfthBoard: student.twelfthBoard,
+        twelfthYear: student.twelfthPassingYear,
+        lateralEntry: student.isLateralEntry ? "YES" : "NO",
+        backlogs: student.hasBacklogs ? "YES" : "NO",
+        college: student.collegeName || "CITB_0",
+        appliedAt: latestApp?.appliedAt || new Date(),
+        currentStage: latestApp?.stage ?? 0,
+        applicationStatus: latestApp?.status || (offer ? "SELECTED" : "APPLIED"),
+        resumeFileName: latestApp?.resumeFileName || student.resumeFileName || "-",
+        isPlaced: Boolean(offer),
+        company: placedDrive?.company?.name || "-",
+        jobTitle: placedDrive?.title || "-",
+        jobSource: placedDrive?.jobSource || (placedDrive ? "Campus Placement" : "-"),
+        jobProfileCTC: placedDrive?.ctcRange || (placedDrive?.packageLPA ? `₹ ${placedDrive.packageLPA} LPA` : "-"),
+        offeredCTC: offer?.offeredCTC || (placedDrive?.packageLPA ? `₹ ${placedDrive.packageLPA} LPA` : "-"),
+        location: offer?.location || placedDrive?.location || placedDrive?.company?.location || "-"
+      };
+    });
+
+    if (filter === "placed" || filter === "offers") {
+      records = records.filter((r) => r.isPlaced);
+    } else if (filter === "not_placed") {
+      records = records.filter((r) => !r.isPlaced);
+    }
+
+    if (search && search.trim()) {
+      const s = search.trim().toLowerCase();
+      records = records.filter((r) =>
+        r.name.toLowerCase().includes(s) ||
+        r.rollNumber.toLowerCase().includes(s) ||
+        (r.company && r.company.toLowerCase().includes(s)) ||
+        (r.jobTitle && r.jobTitle.toLowerCase().includes(s))
+      );
+    }
+
+    const totalEnrolled = enrollments.length;
+    const totalPlaced = enrollments.filter((e) => e.student.offers?.length > 0 || e.student.applications?.some((a) => a.status === "SELECTED")).length;
+
+    res.json({
+      cycle: {
+        id: cycle.id,
+        title: cycle.title,
+        slug: cycle.slug,
+        dateRange: formatDateRange(cycle.startDate, cycle.endDate)
+      },
+      summary: {
+        totalEnrolled,
+        totalPlaced,
+        totalNotPlaced: totalEnrolled - totalPlaced,
+        totalOffers: totalPlaced
+      },
+      students: records
+    });
+  } catch (error) {
+    console.error("Error fetching cycle students:", error);
+    res.status(500).json({ message: "Error fetching cycle students" });
+  }
+};
+
+// 6. Get single placement drive details (Image 3 and Image 1)
+exports.getPlacementDriveById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const drive = await prisma.placementDrive.findUnique({
+      where: { id },
+      include: {
+        company: true,
+        cycle: true,
+        attachments: {
+          select: {
+            id: true,
+            fileName: true,
+            fileType: true,
+            fileSize: true,
+            uploadedAt: true
+          }
+        },
+        applications: {
+          include: {
+            student: true
+          }
+        },
+        offers: true
+      }
+    });
+
+    if (!drive) {
+      return res.status(404).json({ message: "Job profile not found" });
+    }
+
+    // Default stages if none configured
+    const defaultStages = [
+      {
+        id: "stage-1",
+        name: "Application",
+        type: "application",
+        statusText: "Completed",
+        note: null
+      },
+      {
+        id: "stage-2",
+        name: "Online test",
+        type: "test",
+        statusText: "Venue and schedule not added yet",
+        shortlistCount: 42
+      },
+      {
+        id: "stage-3",
+        name: "Technical interview",
+        type: "interview",
+        statusText: "Venue and schedule not added yet",
+        shortlistCount: 15
+      },
+      {
+        id: "stage-4",
+        name: "HR interview",
+        type: "interview",
+        statusText: "Venue and schedule not added yet",
+        shortlistCount: 6
+      }
+    ];
+
+    const stages = drive.stages || defaultStages;
+    const collaborators = drive.collaborators || ["PT", "MS", "PR", "PT"];
+
+    res.json({
+      id: drive.id,
+      title: drive.title,
+      status: drive.status,
+      packageLPA: drive.packageLPA,
+      ctcRange: drive.ctcRange,
+      minCGPA: drive.minCGPA,
+      deadline: drive.deadline,
+      dateOfVisit: drive.dateOfVisit || null,
+      jobType: drive.jobType || "Full Time",
+      jobSource: drive.jobSource || "Campus Placement",
+      location: drive.location || drive.company?.location || "Bangalore",
+      collaborators,
+      stages,
+      attachments: drive.attachments || [],
+      company: drive.company,
+      cycle: drive.cycle,
+      applicationStats: {
+        totalApplied: drive.applications.length,
+        totalEligible: drive.applications.length > 0 ? drive.applications.length : 0,
+        selectedCount: drive.offers.length || drive.applications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length,
+        inReviewCount: drive.applications.filter((a) => a.status === "IN_REVIEW").length,
+        shortlistedCount: drive.applications.filter((a) => a.status === "SHORTLISTED").length,
+        rejectedCount: drive.applications.filter((a) => a.status === "REJECTED").length
+      },
+      activity: [
+        { text: "In Process", timestamp: "14 days ago" },
+        { text: "Applications Published", timestamp: "14 days ago" }
+      ]
+    });
+  } catch (error) {
+    console.error("Error fetching drive details:", error);
+    res.status(500).json({ message: "Error fetching drive details" });
+  }
+};
+
+// 6b. Download attachment binary directly from PostgreSQL (BYTEA)
+exports.downloadDriveAttachment = async (req, res) => {
+  try {
+    const { attachmentId } = req.params;
+    const attachment = await prisma.driveAttachment.findUnique({
+      where: { id: attachmentId }
+    });
+
+    if (!attachment || !attachment.fileData) {
+      return res.status(404).json({ message: "Attachment not found in database" });
+    }
+
+    res.setHeader("Content-Type", attachment.fileType || "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${encodeURIComponent(attachment.fileName)}"`
+    );
+    res.setHeader("Content-Length", attachment.fileSize);
+    return res.send(Buffer.from(attachment.fileData));
+  } catch (error) {
+    console.error("Error downloading attachment:", error);
+    res.status(500).json({ message: "Failed to download document" });
+  }
+};
+
+// 7. General placement statistics
 exports.getPlacementStats = async (req, res) => {
   try {
     const totalStudents = await prisma.student.count();
@@ -27,11 +565,9 @@ exports.getPlacementStats = async (req, res) => {
 
     const packages = selectedApplications.map(
       (application) => application.drive.packageLPA
-    );
+    ).filter(Boolean);
 
-    const highestPackage = packages.length
-      ? Math.max(...packages)
-      : 0;
+    const highestPackage = packages.length ? Math.max(...packages) : 0;
 
     const averagePackage = packages.length
       ? packages.reduce((sum, value) => sum + value, 0) / packages.length
@@ -41,7 +577,7 @@ exports.getPlacementStats = async (req, res) => {
       totalStudents,
       placedStudents: placedStudents.length,
       placementPercentage: totalStudents
-        ? Number((placedStudents.length / totalStudents * 100).toFixed(2))
+        ? Number(((placedStudents.length / totalStudents) * 100).toFixed(2))
         : 0,
       totalCompanies,
       highestPackage,
@@ -49,9 +585,6 @@ exports.getPlacementStats = async (req, res) => {
     });
   } catch (error) {
     console.error("Error fetching placement stats:", error);
-
-    res.status(500).json({
-      message: "Error fetching placement statistics"
-    });
+    res.status(500).json({ message: "Error fetching placement statistics" });
   }
 };

@@ -1,4 +1,3 @@
-
 import { NavLink } from 'react-router-dom';
 import {
   GraduationCap,
@@ -8,38 +7,47 @@ import {
   BarChart3,
   ChevronDown,
   CircleHelp,
+  Sparkles,
 } from 'lucide-react';
-
 import './Sidebar.css';
 
 function Sidebar() {
   return (
     <div className="sidebar-shell">
-      {/* Narrow icon rail */}
+      {/* Narrow icon rail matching Image 6 */}
       <div className="sidebar-icon-rail">
         <div className="rail-logo">
-          <GraduationCap size={23} />
+          <Sparkles size={20} className="rail-logo-icon" />
         </div>
 
-        <div className="rail-icon active">
+        <NavLink
+          to="/placement-statistics"
+          className={({ isActive }) => `rail-icon ${isActive ? 'active' : ''}`}
+          title="Placements"
+        >
           <BriefcaseBusiness size={19} />
-        </div>
+        </NavLink>
 
-        <div className="rail-icon">
+        <NavLink
+          to="/placement-report"
+          className={({ isActive }) => `rail-icon ${isActive ? 'active' : ''}`}
+          title="Students"
+        >
           <Users size={19} />
-        </div>
+        </NavLink>
 
-        <div className="rail-icon">
+        <div className="rail-icon" title="Notices">
           <Bell size={19} />
         </div>
 
         <div className="rail-spacer" />
 
-        <div className="rail-icon">
+        <div className="rail-icon" title="Help">
           <CircleHelp size={19} />
         </div>
 
-        <div className="rail-avatar">PA</div>
+        {/* Teal avatar with VM as in Image 6 */}
+        <div className="rail-avatar">VM</div>
       </div>
 
       {/* Main navigation sidebar */}
@@ -66,10 +74,15 @@ function Sidebar() {
 
           <p className="nav-heading group-heading">RELATIONSHIPS</p>
 
-          <div className="nav-link nav-link-muted">
+          <NavLink
+            to="/placement-report"
+            className={({ isActive }) =>
+              `nav-link ${isActive ? 'active' : ''}`
+            }
+          >
             <Users size={18} />
             <span>Students</span>
-          </div>
+          </NavLink>
 
           <p className="nav-heading group-heading">ENGAGEMENT</p>
 
@@ -80,10 +93,10 @@ function Sidebar() {
         </div>
 
         <div className="sidebar-bottom">
-          <div className="classic-app-link">
+          <NavLink to="/placement-statistics" className="classic-app-link">
             <span>‹</span>
             Back to the classic app
-          </div>
+          </NavLink>
         </div>
       </aside>
     </div>
