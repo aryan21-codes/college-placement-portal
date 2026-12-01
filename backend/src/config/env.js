@@ -355,6 +355,16 @@ const env = Object.freeze({
     900,
     "AUTH_LOGIN_RATE_LIMIT_WINDOW_SECONDS"
   ),
+  authRegisterIpRateLimitMax: parsePositiveInt(
+    process.env.AUTH_REGISTER_IP_RATE_LIMIT_MAX,
+    20,
+    "AUTH_REGISTER_IP_RATE_LIMIT_MAX"
+  ),
+  authRegisterRateLimitWindowSeconds: parsePositiveInt(
+    process.env.AUTH_REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+    900,
+    "AUTH_REGISTER_RATE_LIMIT_WINDOW_SECONDS"
+  ),
   authPasswordChangeRateLimitMax: parsePositiveInt(
     process.env.AUTH_PASSWORD_CHANGE_RATE_LIMIT_MAX,
     10,
@@ -364,6 +374,36 @@ const env = Object.freeze({
     process.env.AUTH_PASSWORD_CHANGE_RATE_LIMIT_WINDOW_SECONDS,
     900,
     "AUTH_PASSWORD_CHANGE_RATE_LIMIT_WINDOW_SECONDS"
+  ),
+  authPasswordResetOtpExpirySeconds: parsePositiveInt(
+    process.env.AUTH_PASSWORD_RESET_OTP_EXPIRY_SECONDS,
+    900,
+    "AUTH_PASSWORD_RESET_OTP_EXPIRY_SECONDS"
+  ),
+  authPasswordResetMaxAttempts: parsePositiveInt(
+    process.env.AUTH_PASSWORD_RESET_MAX_ATTEMPTS,
+    5,
+    "AUTH_PASSWORD_RESET_MAX_ATTEMPTS"
+  ),
+  authPasswordResetIpRateLimitMax: parsePositiveInt(
+    process.env.AUTH_PASSWORD_RESET_IP_RATE_LIMIT_MAX,
+    10,
+    "AUTH_PASSWORD_RESET_IP_RATE_LIMIT_MAX"
+  ),
+  authPasswordResetIpRateLimitWindowSeconds: parsePositiveInt(
+    process.env.AUTH_PASSWORD_RESET_IP_RATE_LIMIT_WINDOW_SECONDS,
+    900,
+    "AUTH_PASSWORD_RESET_IP_RATE_LIMIT_WINDOW_SECONDS"
+  ),
+  authPasswordResetEmailRateLimitMax: parsePositiveInt(
+    process.env.AUTH_PASSWORD_RESET_EMAIL_RATE_LIMIT_MAX,
+    5,
+    "AUTH_PASSWORD_RESET_EMAIL_RATE_LIMIT_MAX"
+  ),
+  authPasswordResetEmailRateLimitWindowSeconds: parsePositiveInt(
+    process.env.AUTH_PASSWORD_RESET_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+    900,
+    "AUTH_PASSWORD_RESET_EMAIL_RATE_LIMIT_WINDOW_SECONDS"
   ),
   corsOrigin: process.env.CORS_ORIGIN || "*",
   uploadDir: path.resolve(

@@ -181,6 +181,7 @@ model User {
   auditLogs                     AuditLog[]                     @relation("AuditActor")
   identityVerificationSessions  IdentityVerificationSession[]  @relation("IdentityVerificationInitiator")
   contactVerificationChallenges ContactVerificationChallenge[] @relation("UserContactOtpChallenges")
+  passwordResetChallenges       PasswordResetChallenge[]       @relation("UserPasswordResetChallenges")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -497,6 +498,30 @@ model OtpRateLimitBucket {
   expiresAt   DateTime
   updatedAt   DateTime @updatedAt
 
+  @@index([expiresAt])
+}
+
+// ==========================================
+// PASSWORD RESET OTP CHALLENGES
+// ==========================================
+
+// Note: Migration also enforces PostgreSQL partial unique index
+// ("PasswordResetChallenge_one_active_per_user_idx") on ("userId")
+// WHERE "consumedAt" IS NULL AND "revokedAt" IS NULL.
+model PasswordResetChallenge {
+  id          String    @id @default(uuid())
+  userId      String
+  otpHash     String
+  expiresAt   DateTime
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  consumedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  user User @relation("UserPasswordResetChallenges", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
   @@index([expiresAt])
 }
 

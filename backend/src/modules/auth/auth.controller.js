@@ -22,9 +22,24 @@ const register = asyncHandler(async (req, res) => {
   return ApiResponse.created(res, "Student registration successful", result);
 });
 
+const forgotPassword = asyncHandler(async (req, res) => {
+  const result = await authService.requestPasswordReset({
+    email: req.validated.body.email,
+    ip: req.ip
+  });
+  return ApiResponse.ok(res, result.message, { requested: result.requested });
+});
+
+const resetPassword = asyncHandler(async (req, res) => {
+  const result = await authService.resetPassword(req.validated.body);
+  return ApiResponse.ok(res, "Password reset successful", result);
+});
+
 module.exports = {
   login,
   getMe,
   changePassword,
-  register
+  register,
+  forgotPassword,
+  resetPassword
 };

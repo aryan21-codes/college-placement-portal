@@ -88,6 +88,7 @@ function createRateLimiter({
 }
 
 const loginWindowMs = env.authLoginRateLimitWindowSeconds * 1000;
+const registerWindowMs = env.authRegisterRateLimitWindowSeconds * 1000;
 const passwordChangeWindowMs = env.authPasswordChangeRateLimitWindowSeconds * 1000;
 
 const loginIpRateLimiter = createRateLimiter({
@@ -96,6 +97,14 @@ const loginIpRateLimiter = createRateLimiter({
   windowMs: loginWindowMs,
   keyGenerator: (req) => `login:ip:${req.ip || "unknown"}`,
   message: "Too many login attempts from this network address. Please try again later."
+});
+
+const registerIpRateLimiter = createRateLimiter({
+  name: "auth-register-ip",
+  max: env.authRegisterIpRateLimitMax,
+  windowMs: registerWindowMs,
+  keyGenerator: (req) => `register:ip:${req.ip || "unknown"}`,
+  message: "Too many registration attempts from this network address. Please try again later."
 });
 
 const loginAccountRateLimiter = createRateLimiter({
@@ -129,6 +138,7 @@ function resetAuthRateLimiters() {
 module.exports = {
   createRateLimiter,
   loginIpRateLimiter,
+  registerIpRateLimiter,
   loginAccountRateLimiter,
   changePasswordRateLimiter,
   resetAuthRateLimiters

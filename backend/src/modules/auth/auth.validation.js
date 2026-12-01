@@ -1,4 +1,16 @@
 const { z } = require("zod");
+const { OTP_CODE_REGEX } = require("../../utils/otp");
+
+const emailField = z
+  .string({ required_error: "Email is required" })
+  .trim()
+  .email("Valid email address is required")
+  .transform((val) => val.toLowerCase());
+
+const newPasswordField = z
+  .string({ required_error: "New password is required" })
+  .min(8, "New password must be at least 8 characters")
+  .max(128, "New password must not exceed 128 characters");
 
 const loginSchema = {
   body: z.object({
@@ -79,8 +91,27 @@ const registerSchema = {
   })
 };
 
+const forgotPasswordSchema = {
+  body: z.object({
+    email: emailField
+  })
+};
+
+const resetPasswordSchema = {
+  body: z.object({
+    email: emailField,
+    otp: z
+      .string({ required_error: "OTP is required" })
+      .trim()
+      .regex(OTP_CODE_REGEX, "OTP must be a 6-digit numeric code"),
+    newPassword: newPasswordField
+  })
+};
+
 module.exports = {
   loginSchema,
   changePasswordSchema,
-  registerSchema
+  registerSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema
 };

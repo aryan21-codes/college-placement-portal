@@ -317,4 +317,85 @@ describe("Stage 3: Public Student Registration (POST /api/auth/register)", () =>
 
     assert.equal(res.status, 401);
   });
+
+  it("enforces registerIpRateLimiter on /api/auth/register with headers and 429 without blocking /api/auth/login", async () => {
+    const env = require("../../src/config/env");
+    const password = "Password@123";
+    const passwordHash = await bcrypt.hash(password, 4);
+
+    stubMethod(prisma.user, "findUnique", async ({ where }) => {
+      if (where.email === "aarav.sharma@cmrit.ac.in") {
+        return {
+          id: NEW_USER_ID,
+          email: "aarav.sharma@cmrit.ac.in",
+          password: passwordHash,
+          passwordHash,
+          role: "STUDENT",
+          isActive: true,
+          collegeId: COLLEGE_ID,
+          student: {
+            id: NEW_STUDENT_ID,
+            usn: "1CR22IS001",
+            name: "Aarav Sharma",
+            branch: "ISE",
+            batch: null,
+            cgpa: null,
+            collegeId: COLLEGE_ID
+          }
+        };
+      }
+      return null;
+    });
+
+    for (let i = 0; i < env.authRegisterIpRateLimitMax; i += 1) {
+      const attempt = await request(app)
+        .post("/api/auth/register")
+        .send({ email: "incomplete@example.com" });
+      assert.equal(attempt.status, 400);
+      assert.equal(attempt.headers["x-ratelimit-limit"], String(env.authRegisterIpRateLimitMax));
+      assert.equal(
+        attempt.headers["x-ratelimit-remaining"],
+        String(env.authRegisterIpRateLimitMax - (i + 1))
+      );
+    }
+
+    const blockedRegister = await request(app)
+      .post("/api/auth/register")
+      .send({ email: "incomplete@example.com" });
+    assert.equal(blockedRegister.status, 429);
+    assert.equal(blockedRegister.body.error.code, "RATE_LIMIT_EXCEEDED");
+    assert.ok(Number(blockedRegister.headers["retry-after"]) >= 1);
+
+    // Exhausting registerIpRateLimiter must not block login from the same IP
+    const loginRes = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "aarav.sharma@cmrit.ac.in", password });
+    assert.equal(loginRes.status, 200);
+    assert.ok(loginRes.body.data.accessToken);
+  });
+
+  it("allows /api/auth/register to succeed even when loginIpRateLimiter is exhausted", async () => {
+    const env = require("../../src/config/env");
+
+    stubMethod(prisma.user, "findUnique", async () => null);
+
+    for (let i = 0; i < env.authLoginIpRateLimitMax; i += 1) {
+      const attempt = await request(app)
+        .post("/api/auth/login")
+        .send({ email: `user${i}@cmrit.ac.in`, password: "WrongPassword" });
+      assert.equal(attempt.status, 401);
+    }
+
+    const blockedLogin = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "another@cmrit.ac.in", password: "WrongPassword" });
+    assert.equal(blockedLogin.status, 429);
+
+    // Exhausting loginIpRateLimiter must not block registration from the same IP
+    const regAttempt = await request(app)
+      .post("/api/auth/register")
+      .send({ email: "incomplete@example.com" });
+    assert.equal(regAttempt.status, 400);
+    assert.equal(regAttempt.body.error.code, "VALIDATION_ERROR");
+  });
 });
