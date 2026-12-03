@@ -3,6 +3,7 @@ const cors = require("cors");
 const path = require("path");
 require("dotenv").config();
 const prisma = require("./config/prisma");
+const jobRoutes = require("./routes/job.routes");
 const studentRoutes = require("./routes/student.routes");
 const placementRoutes = require("./routes/placement.routes");
 const companyRoutes = require("./routes/company.routes");
@@ -10,8 +11,9 @@ const companyRoutes = require("./routes/company.routes");
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+app.use("/api/jobs", jobRoutes);
 app.use("/api/students", studentRoutes);
 app.use("/api/placements", placementRoutes);
 app.use("/api/companies", companyRoutes);

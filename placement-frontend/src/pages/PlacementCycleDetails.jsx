@@ -1,12 +1,21 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CalendarDays, ChevronLeft, Search } from 'lucide-react';
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
 import { getPlacementCycleById, getCycleDrives } from '../services/api';
+import CreateJobPostModal from '../components/jobs/CreateJobPostModal';
 import HelpWidget from '../components/common/HelpWidget';
 import './PlacementCycleDetails.css';
 
 const STATUS_OPTIONS = [
   'All',
+  'Draft',
   'Submitted',
   'Completed',
   'Open For Applications',
@@ -27,23 +36,39 @@ function PlacementCycleDetails() {
   const [error, setError] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [successNotice, setSuccessNotice] = useState(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
-    setLoading(true);
+    let cancelled = false;
     Promise.all([
       getPlacementCycleById(cycleId),
       getCycleDrives(cycleId),
     ])
       .then(([cycleData, drivesData]) => {
-        setCycle(cycleData);
-        setDrives(drivesData);
+        if (!cancelled) {
+          setCycle(cycleData);
+          setDrives(drivesData);
+          setError('');
+        }
       })
       .catch((err) => {
         console.error(err);
-        setError('Failed to load placement cycle data.');
+        if (!cancelled) {
+          setError('Failed to load placement cycle data.');
+        }
       })
-      .finally(() => setLoading(false));
-  }, [cycleId]);
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cycleId, refreshTick]);
 
   const filteredDrives = useMemo(() => {
     return drives.filter((drive) => {
@@ -63,6 +88,21 @@ function PlacementCycleDetails() {
     });
   }, [drives, selectedStatus, searchQuery]);
 
+  function handleJobCreated(result) {
+    const createdJob = result?.job;
+    setSuccessNotice({
+      message: result?.message || 'Job post created successfully.',
+      jobId: createdJob?.id,
+      label: createdJob
+        ? `${createdJob.companyName} — ${createdJob.title} (${createdJob.status})`
+        : '',
+    });
+    setSelectedStatus('All');
+    setSearchQuery('');
+    setLoading(true);
+    setRefreshTick((t) => t + 1);
+  }
+
   function handleDownloadAbsenceReport() {
     const csvContent =
       'data:text/csv;charset=utf-8,Student USN,Student Name,Drive,Status,Absence Reason\n' +
@@ -79,6 +119,9 @@ function PlacementCycleDetails() {
 
   function renderStatusBadge(status) {
     const s = (status || '').toLowerCase();
+    if (s === 'draft') {
+      return <span className="status-badge status-draft">Draft</span>;
+    }
     if (s.includes('accepting') || s.includes('open')) {
       return (
         <span className="status-badge status-accepting">
@@ -152,39 +195,86 @@ function PlacementCycleDetails() {
 
         {/* Right Main Table Area */}
         <main className="cycle-main-content">
-          {/* Top Filter and Search Bar */}
-          <div className="cycle-filter-toolbar">
-            <div className="cycle-status-dropdown-group">
-              <span className="filter-label">Status</span>
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="cycle-status-select"
-              >
-                {STATUS_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+          {/* Top Filter/Search Row + Create Job Post CTA */}
+          <div className="cycle-top-controls-row">
+            <div className="cycle-filter-toolbar">
+              <div className="cycle-status-dropdown-group">
+                <span className="filter-label">Status</span>
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  className="cycle-status-select"
+                  aria-label="Filter job posts by status"
+                >
+                  {STATUS_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="cycle-search-box">
+                <Search size={16} className="cycle-search-icon" />
+                <span className="search-prefix">Search</span>
+                <input
+                  type="text"
+                  placeholder="Start typing..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="cycle-search-input"
+                  aria-label="Search companies or job profiles"
+                />
+              </div>
             </div>
 
-            <div className="cycle-search-box">
-              <Search size={16} className="cycle-search-icon" />
-              <span className="search-prefix">Search</span>
-              <input
-                type="text"
-                placeholder="Start typing..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="cycle-search-input"
-              />
-            </div>
+            {/* TODO: Restrict Create Job Post visibility to ADMIN role once Student Details auth is integrated. */}
+            <button
+              type="button"
+              className="create-job-post-btn"
+              onClick={() => setCreateModalOpen(true)}
+            >
+              <Plus size={16} strokeWidth={2.25} />
+              <span>Create Job Post</span>
+            </button>
           </div>
+
+          {/* Success Notification Banner */}
+          {successNotice && (
+            <div className="cycle-success-banner" role="status">
+              <div className="cycle-success-left">
+                <CheckCircle2 size={17} />
+                <div>
+                  <strong>{successNotice.message}</strong>
+                  {successNotice.label && (
+                    <span className="cycle-success-sub"> — {successNotice.label}</span>
+                  )}
+                </div>
+              </div>
+              <div className="cycle-success-actions">
+                {successNotice.jobId && (
+                  <Link
+                    to={`/job-profile/${successNotice.jobId}`}
+                    className="cycle-success-view-link"
+                  >
+                    View Job Profile →
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  className="cycle-success-dismiss"
+                  onClick={() => setSuccessNotice(null)}
+                  aria-label="Dismiss notification"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Department Info Alert Banner */}
           <div className="cycle-info-alert">
-            Only job profiles belonging to your department are displayed below. For further assistance, please contant the account admin.
+            Only job profiles belonging to your department are displayed below. For further assistance, please contact the account admin.
           </div>
 
           {error && <div className="api-error-banner">{error}</div>}
@@ -243,6 +333,14 @@ function PlacementCycleDetails() {
           </div>
         </main>
       </div>
+
+      <CreateJobPostModal
+        isOpen={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        cycleId={cycle?.id || cycleId}
+        cycleTitle={cycle?.title}
+        onCreated={handleJobCreated}
+      />
 
       <HelpWidget />
     </div>

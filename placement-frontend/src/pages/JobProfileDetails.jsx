@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  AlertCircle,
   FileText,
   Info,
   CheckCircle2,
@@ -10,11 +9,7 @@ import {
   FileCode,
   Users,
   Wrench,
-  GraduationCap,
   Calendar,
-  Building,
-  MapPin,
-  Clock,
   Download,
 } from 'lucide-react';
 import { getCompanies, getPlacementDriveById } from '../services/api';
@@ -55,23 +50,29 @@ function JobProfileDetails() {
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
+    let cancelled = false;
     // Try fetching via drive id directly, or fallback to searching through companies
     getPlacementDriveById(driveId)
       .then((data) => {
-        setProfile(data);
+        if (!cancelled) {
+          setProfile(data);
+          setError('');
+        }
       })
       .catch(() => {
         return getCompanies().then((companies) => {
           for (const c of companies) {
             const drive = (c.drives || []).find((d) => d.id === driveId);
             if (drive) {
-              setProfile({
-                ...drive,
-                company: c,
-                collaborators: ['PT', 'MS', 'PR', 'PT'],
-                applicationStats: { totalApplied: 0, totalEligible: 0 },
-              });
+              if (!cancelled) {
+                setProfile({
+                  ...drive,
+                  company: c,
+                  collaborators: ['PT', 'MS', 'PR', 'PT'],
+                  applicationStats: { totalApplied: 0, totalEligible: 0 },
+                });
+                setError('');
+              }
               return;
             }
           }
@@ -80,9 +81,19 @@ function JobProfileDetails() {
       })
       .catch((err) => {
         console.error(err);
-        setError('Job profile details could not be loaded.');
+        if (!cancelled) {
+          setError('Job profile details could not be loaded.');
+        }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [driveId]);
 
   function handleCopyLink() {
@@ -109,7 +120,29 @@ function JobProfileDetails() {
   const companyName = profile.company?.name || 'BNP Paribas';
   const jobTitle = profile.title || 'Associate Analyst';
   const cycleTitle = profile.cycle?.title || 'CMRIT campus Placement Cycle 2026-27';
+  const cycleSlug = profile.cycle?.slug || '2026-27';
   const locations = profile.location || profile.company?.location || 'Bangalore, Chennai, Mumbai';
+  const stagesList = Array.isArray(profile.stages) && profile.stages.length > 0 ? profile.stages : null;
+  const coursesList =
+    Array.isArray(profile.applicableCourses) && profile.applicableCourses.length > 0
+      ? profile.applicableCourses
+      : [
+          'B.E. Information Science & Engineering (ISE)',
+          'B.E. Computer Science & Engineering (CSE)',
+          'B.E. Electronics & Communication Engineering (ECE)',
+          'B.E. Artificial Intelligence & Data Science (AI/DS)',
+        ];
+  const skillsList = Array.isArray(profile.requiredSkills) ? profile.requiredSkills : [];
+  const questionsList =
+    Array.isArray(profile.screeningQuestions) && profile.screeningQuestions.length > 0
+      ? profile.screeningQuestions
+      : null;
+
+  function formatDateDisplay(val) {
+    if (!val) return 'Not specified';
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? String(val) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
 
   return (
     <div className="job-profile-wrapper">
@@ -128,7 +161,7 @@ function JobProfileDetails() {
         <div className="job-profile-breadcrumbs">
           <Link to="/placement-statistics">Placements</Link>
           <span className="breadcrumb-separator">/</span>
-          <Link to="/placement-cycle/2026-27">{cycleTitle}</Link>
+          <Link to={`/placement-cycle/${cycleSlug}`}>{cycleTitle}</Link>
           <span className="breadcrumb-separator">/</span>
           <span className="breadcrumb-current">{jobTitle}</span>
         </div>
@@ -155,6 +188,7 @@ function JobProfileDetails() {
 
             <div className="job-type-tags">
               <span className="type-tag">{profile.jobType || 'Full Time'}</span>
+              {profile.workMode && <span className="type-tag">{profile.workMode}</span>}
               <span className="type-tag">{profile.jobSource || 'Campus Placement'}</span>
             </div>
           </div>
@@ -262,7 +296,17 @@ function JobProfileDetails() {
                   <div className="summary-row">
                     <span className="summary-key">Status</span>
                     <span className="summary-val">
-                      <span className="completed-badge">COMPLETED</span>
+                      <span
+                        className={`completed-badge ${
+                          (profile.status || '').toLowerCase() === 'draft'
+                            ? 'badge-draft'
+                            : (profile.status || '').toLowerCase().includes('accepting')
+                              ? 'badge-accepting'
+                              : ''
+                        }`}
+                      >
+                        {(profile.status || 'COMPLETED').toUpperCase()}
+                      </span>
                     </span>
                   </div>
 
@@ -335,70 +379,55 @@ function JobProfileDetails() {
                 </div>
 
                 <div className="workflow-flowchart-container">
-                  {/* Step 1: Application */}
-                  <div className="workflow-card application-card">
-                    <div className="workflow-card-icon">
-                      <FileText size={20} className="step-icon-amber" />
+                  {(stagesList || [
+                    { id: 'stage-1', name: 'Application', type: 'application' },
+                    { id: 'stage-2', name: 'Online test', type: 'test', notes: 'Venue and schedule not added yet' },
+                    { id: 'stage-3', name: 'Technical interview', type: 'technical_interview', notes: 'Venue and schedule not added yet' },
+                    { id: 'stage-4', name: 'HR interview', type: 'hr_interview', notes: 'Venue and schedule not added yet' },
+                  ]).map((stage, idx, arr) => (
+                    <div key={stage.id || idx} className="workflow-step-group">
+                      <div
+                        className={`workflow-card ${
+                          stage.type === 'application' ? 'application-card' : 'test-card'
+                        }`}
+                      >
+                        <div className="workflow-card-icon">
+                          {stage.type === 'application' ? (
+                            <FileText size={20} className="step-icon-amber" />
+                          ) : stage.type === 'test' ? (
+                            <FileCode size={22} className="step-icon-gray" />
+                          ) : stage.type === 'hr_interview' ? (
+                            <Users size={22} className="step-icon-gray" />
+                          ) : (
+                            <Wrench size={22} className="step-icon-gray" />
+                          )}
+                        </div>
+                        <div className="workflow-card-main">
+                          <span className="workflow-card-title">{stage.name}</span>
+                          {(stage.dateTime || stage.venue) ? (
+                            <span className="workflow-card-meta">
+                              {[stage.dateTime, stage.venue].filter(Boolean).join(' • ')}
+                            </span>
+                          ) : (
+                            stage.type !== 'application' && (
+                              <span className="workflow-card-note">
+                                <span className="prohibition-sign">&#8856;</span> Venue and schedule not added yet
+                              </span>
+                            )
+                          )}
+                          {stage.notes && stage.notes !== 'Venue and schedule not added yet' && (
+                            <span className="workflow-card-extra-note">{stage.notes}</span>
+                          )}
+                        </div>
+                      </div>
+                      {idx < arr.length - 1 && (
+                        <div className="workflow-arrow-connector">
+                          <div className="arrow-line" />
+                          <div className="arrow-head" />
+                        </div>
+                      )}
                     </div>
-                    <span className="workflow-card-title">Application</span>
-                  </div>
-
-                  {/* Arrow 1 */}
-                  <div className="workflow-arrow-connector">
-                    <div className="arrow-line" />
-                    <div className="arrow-head" />
-                  </div>
-
-                  {/* Step 2: Online test */}
-                  <div className="workflow-card test-card">
-                    <div className="workflow-card-icon">
-                      <FileCode size={24} className="step-icon-gray" />
-                    </div>
-                    <div className="workflow-card-main">
-                      <span className="workflow-card-title">Online test</span>
-                      <span className="workflow-card-note">
-                        <span className="prohibition-sign">&#8856;</span> Venue and schedule not added yet
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Arrow 2 */}
-                  <div className="workflow-arrow-connector">
-                    <div className="arrow-line" />
-                    <div className="arrow-head" />
-                  </div>
-
-                  {/* Step 3: Technical interview */}
-                  <div className="workflow-card interview-card">
-                    <div className="workflow-card-icon">
-                      <Wrench size={24} className="step-icon-gray" />
-                    </div>
-                    <div className="workflow-card-main">
-                      <span className="workflow-card-title">Technical interview</span>
-                      <span className="workflow-card-note">
-                        <span className="prohibition-sign">&#8856;</span> Venue and schedule not added yet
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Arrow 3 */}
-                  <div className="workflow-arrow-connector">
-                    <div className="arrow-line" />
-                    <div className="arrow-head" />
-                  </div>
-
-                  {/* Step 4: HR interview */}
-                  <div className="workflow-card hr-card">
-                    <div className="workflow-card-icon">
-                      <Users size={24} className="step-icon-gray" />
-                    </div>
-                    <div className="workflow-card-main">
-                      <span className="workflow-card-title">HR interview</span>
-                      <span className="workflow-card-note">
-                        <span className="prohibition-sign">&#8856;</span> Venue and schedule not added yet
-                      </span>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -416,12 +445,14 @@ function JobProfileDetails() {
                   </div>
                   <div className="detail-item">
                     <span className="detail-label">Job Function</span>
-                    <strong className="detail-value">Technology & Operations</strong>
+                    <strong className="detail-value">
+                      {profile.jobFunction || 'Technology & Operations'}
+                    </strong>
                   </div>
                   <div className="detail-item">
                     <span className="detail-label">Package (CTC)</span>
                     <strong className="detail-value">
-                      {profile.ctcRange || `₹ ${profile.packageLPA || 10.0} LPA`}
+                      {profile.ctcRange || (profile.packageLPA ? `₹ ${profile.packageLPA} LPA` : 'Not specified')}
                     </strong>
                   </div>
                   <div className="detail-item">
@@ -429,14 +460,50 @@ function JobProfileDetails() {
                     <strong className="detail-value">{locations}</strong>
                   </div>
                   <div className="detail-item">
+                    <span className="detail-label">Employment Type &amp; Work Mode</span>
+                    <strong className="detail-value">
+                      {[profile.jobType || 'Full Time', profile.workMode].filter(Boolean).join(' • ')}
+                    </strong>
+                  </div>
+                  <div className="detail-item">
                     <span className="detail-label">Bond / Service Agreement</span>
-                    <strong className="detail-value">None</strong>
+                    <strong className="detail-value">{profile.bondAgreement || 'None'}</strong>
                   </div>
                   <div className="detail-item">
                     <span className="detail-label">Joining Period</span>
-                    <strong className="detail-value">June – July 2027</strong>
+                    <strong className="detail-value">
+                      {profile.joiningPeriod || 'Not specified'}
+                    </strong>
+                  </div>
+                  <div className="detail-item">
+                    <span className="detail-label">Application Window</span>
+                    <strong className="detail-value">
+                      {profile.applicationStartDate || profile.deadline
+                        ? `${formatDateDisplay(profile.applicationStartDate)} → ${formatDateDisplay(profile.deadline)}`
+                        : 'Not specified'}
+                    </strong>
                   </div>
                 </div>
+
+                {profile.roleDescription && (
+                  <div className="detail-rich-block">
+                    <h4>Role Description &amp; Responsibilities</h4>
+                    <p>{profile.roleDescription}</p>
+                  </div>
+                )}
+
+                {skillsList.length > 0 && (
+                  <div className="detail-rich-block">
+                    <h4>Required Skills</h4>
+                    <div className="courses-tag-container">
+                      {skillsList.map((skill) => (
+                        <span key={skill} className="course-tag">
+                          {skill}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -445,10 +512,18 @@ function JobProfileDetails() {
               <div className="tab-pane-content">
                 <h3>Additional Information</h3>
                 <div className="info-block">
-                  <p><strong>Company Profile:</strong> {companyName} is a premier international banking and financial services leader with global operations across Europe, Americas, and Asia-Pacific.</p>
-                  <p><strong>Working Mode:</strong> Hybrid (3 days office, 2 days remote).</p>
-                  <p><strong>Shift Timings:</strong> 9:30 AM – 6:30 PM (General Shift).</p>
-                  <p><strong>Perks & Benefits:</strong> Comprehensive medical insurance coverage for self and family, wellness allowance, continuous learning subscriptions, transport facility.</p>
+                  <p>
+                    <strong>Company Profile:</strong>{' '}
+                    {profile.companyProfile ||
+                      `${companyName} is a participating campus recruitment partner.`}
+                  </p>
+                  <p>
+                    <strong>Working Mode:</strong> {profile.workMode || 'Not specified'}
+                  </p>
+                  <p>
+                    <strong>Perks &amp; Benefits:</strong>{' '}
+                    {profile.perksAndBenefits || 'Not specified'}
+                  </p>
                 </div>
               </div>
             )}
@@ -477,23 +552,30 @@ function JobProfileDetails() {
             {activeSection === 'Additional Questions' && (
               <div className="tab-pane-content">
                 <h3>Additional Screening Questions</h3>
-                <ol className="screening-questions-list">
-                  <li>Are you willing to relocate to Bangalore, Chennai, or Mumbai as per business requirements? <em>(Yes/No)</em></li>
-                  <li>Do you have any active standing backlogs as of the current semester? <em>(Yes/No)</em></li>
-                  <li>Are you comfortable working in a collaborative financial engineering environment? <em>(Yes/No)</em></li>
-                </ol>
+                {questionsList ? (
+                  <ol className="screening-questions-list">
+                    {questionsList.map((q, idx) => (
+                      <li key={idx}>
+                        {q.question} <em>({q.type || 'Short Text'})</em>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="note-text">No screening questions configured for this job profile.</p>
+                )}
               </div>
             )}
 
             {/* 8. Applicable Courses */}
             {activeSection === 'Applicable Courses' && (
               <div className="tab-pane-content">
-                <h3>Applicable Courses & Departments</h3>
+                <h3>Applicable Courses &amp; Departments</h3>
                 <div className="courses-tag-container">
-                  <span className="course-tag">B.E. Information Science & Engineering (ISE)</span>
-                  <span className="course-tag">B.E. Computer Science & Engineering (CSE)</span>
-                  <span className="course-tag">B.E. Electronics & Communication Engineering (ECE)</span>
-                  <span className="course-tag">B.E. Artificial Intelligence & Data Science (AI/DS)</span>
+                  {coursesList.map((course) => (
+                    <span key={course} className="course-tag">
+                      {course}
+                    </span>
+                  ))}
                 </div>
               </div>
             )}
@@ -505,23 +587,41 @@ function JobProfileDetails() {
                 <div className="eligibility-table-card">
                   <div className="eligibility-row">
                     <span>Minimum CGPA Required</span>
-                    <strong>{profile.minCGPA || 7.0} / 10.0</strong>
+                    <strong>
+                      {profile.minCGPA !== null && profile.minCGPA !== undefined
+                        ? `${profile.minCGPA} / 10.0`
+                        : 'Not specified'}
+                    </strong>
                   </div>
                   <div className="eligibility-row">
                     <span>Class 10th Marks</span>
-                    <strong>60% and above</strong>
+                    <strong>
+                      {profile.tenthPercentage !== null && profile.tenthPercentage !== undefined
+                        ? `${profile.tenthPercentage}% and above`
+                        : 'Not specified'}
+                    </strong>
                   </div>
                   <div className="eligibility-row">
                     <span>Class 12th / Diploma Marks</span>
-                    <strong>60% and above</strong>
+                    <strong>
+                      {profile.twelfthPercentage !== null && profile.twelfthPercentage !== undefined
+                        ? `${profile.twelfthPercentage}% and above`
+                        : 'Not specified'}
+                    </strong>
                   </div>
                   <div className="eligibility-row">
                     <span>Allowed Standing Backlogs</span>
-                    <strong>0 (Zero backlogs)</strong>
+                    <strong>
+                      {profile.allowedBacklogs !== null && profile.allowedBacklogs !== undefined
+                        ? profile.allowedBacklogs === 0
+                          ? '0 (Zero backlogs)'
+                          : String(profile.allowedBacklogs)
+                        : 'Not specified'}
+                    </strong>
                   </div>
                   <div className="eligibility-row">
                     <span>Eligible Passing Batch</span>
-                    <strong>2027</strong>
+                    <strong>{profile.eligibleBatch || '2027'}</strong>
                   </div>
                 </div>
               </div>
@@ -590,11 +690,17 @@ function JobProfileDetails() {
             {/* 11. Category */}
             {activeSection === 'Category' && (
               <div className="tab-pane-content">
-                <h3>Category & Classification</h3>
+                <h3>Category &amp; Classification</h3>
                 <div className="category-details">
-                  <p><strong>Placement Tier:</strong> Tier 1 (Dream Company)</p>
-                  <p><strong>Industry Domain:</strong> Global Banking & Financial Services (BFSI)</p>
-                  <p><strong>Department Access:</strong> ISE, CSE, ECE, AI</p>
+                  <p>
+                    <strong>Placement Tier:</strong> {profile.placementTier || 'Not specified'}
+                  </p>
+                  <p>
+                    <strong>Industry Domain:</strong> {profile.industryDomain || 'Not specified'}
+                  </p>
+                  <p>
+                    <strong>Department Access:</strong> {coursesList.join(', ')}
+                  </p>
                 </div>
               </div>
             )}
@@ -603,7 +709,10 @@ function JobProfileDetails() {
             {activeSection === 'Withdrawal Options' && (
               <div className="tab-pane-content">
                 <h3>Withdrawal Options</h3>
-                <p>Students can voluntarily withdraw their applications before the Online Test shortlist is published. Post-shortlist withdrawal requires written approval from the Placement Cell.</p>
+                <p>
+                  {profile.withdrawalPolicy ||
+                    'Students can voluntarily withdraw their applications before the Online Test shortlist is published. Post-shortlist withdrawal requires written approval from the Placement Cell.'}
+                </p>
               </div>
             )}
 
@@ -611,8 +720,11 @@ function JobProfileDetails() {
             {activeSection === 'Advanced Options' && (
               <div className="tab-pane-content">
                 <h3>Advanced Options</h3>
-                <p><strong>Dream Company Rule:</strong> Students placed in Tier 2/3 are eligible to attend this drive.</p>
-                <p><strong>Offer Policy:</strong> Standard single offer rule applies upon confirmation of selection.</p>
+                <p>
+                  <strong>Offer Policy:</strong>{' '}
+                  {profile.offerPolicy ||
+                    'Standard single offer rule applies upon confirmation of selection.'}
+                </p>
               </div>
             )}
 

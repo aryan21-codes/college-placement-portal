@@ -1,6 +1,5 @@
 import { NavLink } from 'react-router-dom';
 import {
-  GraduationCap,
   BriefcaseBusiness,
   Users,
   Bell,

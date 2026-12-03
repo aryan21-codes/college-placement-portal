@@ -1,13 +1,33 @@
 const API_BASE_URL = 'http://localhost:5001/api';
 
-async function apiRequest(endpoint) {
-  const response = await fetch(`${API_BASE_URL}${endpoint}`);
+async function apiRequest(endpoint, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const isFormData = options.body instanceof FormData;
 
-  if (!response.ok) {
-    throw new Error(`API request failed: ${response.status}`);
+  if (!isFormData && options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
   }
 
-  return response.json();
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers,
+  });
+
+  const contentType = response.headers.get('content-type') || '';
+  const data = contentType.includes('application/json')
+    ? await response.json().catch(() => null)
+    : null;
+
+  if (!response.ok) {
+    const error = new Error(
+      data?.message || `API request failed (${response.status})`
+    );
+    error.status = response.status;
+    error.fieldErrors = data?.fieldErrors || null;
+    throw error;
+  }
+
+  return data;
 }
 
 export const getCompanies = () => apiRequest('/companies');
@@ -39,3 +59,24 @@ export const getCycleStudents = (identifier, params = {}) => {
 
 export const getPlacementDriveById = (id) =>
   apiRequest(`/placements/drives/${id}`);
+
+export const extractJobFromPdf = (file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiRequest('/jobs/extract-pdf', {
+    method: 'POST',
+    body: formData,
+  });
+};
+
+export const createJobPost = (payload, file = null) => {
+  const formData = new FormData();
+  formData.append('payload', JSON.stringify(payload));
+  if (file) {
+    formData.append('file', file);
+  }
+  return apiRequest('/jobs', {
+    method: 'POST',
+    body: formData,
+  });
+};
