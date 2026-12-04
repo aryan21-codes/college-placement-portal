@@ -1,35 +1,81 @@
-
 import { useState } from 'react'
 
-function AddExperienceModal({ onClose, onSave }) {
-  const initialForm = {
-    companyName: '',
-    companySector: '',
-    jobTitle: '',
-    jobLocation: '',
-    positionType: '',
-    jobFunction: '',
-    tags: '',
-    startDate: '',
-    endDate: '',
-    currentlyWorking: false,
-    salaryRange: '',
-    description: '',
+function buildInitialForm(experience) {
+  if (!experience) {
+    return {
+      companyName: '',
+      companySector: '',
+      jobTitle: '',
+      jobLocation: '',
+      positionType: '',
+      jobFunction: '',
+      tags: '',
+      startDate: '',
+      endDate: '',
+      currentlyWorking: false,
+      salaryRange: '',
+      description: '',
+    }
   }
 
-  const [form, setForm] = useState(initialForm)
+  return {
+    companyName: experience.companyName || '',
+    companySector: experience.companySector || '',
+    jobTitle: experience.jobTitle || '',
+    jobLocation: experience.jobLocation || '',
+    positionType: experience.positionType || '',
+    jobFunction: experience.jobFunction || '',
+    tags: Array.isArray(experience.tags)
+      ? experience.tags.join(', ')
+      : experience.tags || '',
+    startDate: experience.startDate || '',
+    endDate: experience.currentlyWorking ? '' : experience.endDate || '',
+    currentlyWorking: Boolean(experience.currentlyWorking),
+    salaryRange: experience.salaryRange || '',
+    description: experience.description || '',
+  }
+}
+
+function formatSubmitError(err) {
+  if (Array.isArray(err?.details) && err.details.length > 0) {
+    const detailMessages = err.details
+      .map((item) => item?.message)
+      .filter(Boolean)
+
+    if (detailMessages.length > 0) {
+      return detailMessages.join(' ')
+    }
+  }
+
+  return err?.message || 'Failed to save experience. Please try again.'
+}
+
+function AddExperienceModal({ experience = null, onClose, onSave }) {
+  const isEditing = Boolean(experience?.id)
+  const [form, setForm] = useState(() => buildInitialForm(experience))
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target
 
-    setForm((previous) => ({
-      ...previous,
-      [name]: type === 'checkbox' ? checked : value,
-    }))
+    setForm((previous) => {
+      if (name === 'currentlyWorking') {
+        return {
+          ...previous,
+          currentlyWorking: checked,
+          endDate: checked ? '' : previous.endDate,
+        }
+      }
+
+      return {
+        ...previous,
+        [name]: type === 'checkbox' ? checked : value,
+      }
+    })
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
 
     if (
@@ -38,8 +84,7 @@ function AddExperienceModal({ onClose, onSave }) {
       !form.companySector ||
       !form.positionType ||
       !form.jobFunction ||
-      !form.startDate ||
-      (!form.currentlyWorking && !form.endDate)
+      !form.startDate
     ) {
       setError('Please complete all required fields.')
       return
@@ -54,13 +99,40 @@ function AddExperienceModal({ onClose, onSave }) {
       return
     }
 
-    onSave(form)
-    setForm(initialForm)
+    const parsedTags = form.tags
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean)
+
+    const payload = {
+      companyName: form.companyName.trim(),
+      companySector: form.companySector,
+      jobTitle: form.jobTitle.trim(),
+      jobLocation: form.jobLocation.trim() || null,
+      positionType: form.positionType,
+      jobFunction: form.jobFunction,
+      tags: parsedTags,
+      salaryStipendRange: form.salaryRange || null,
+      startDate: form.startDate,
+      endDate: form.currentlyWorking ? null : form.endDate || null,
+      isCurrent: Boolean(form.currentlyWorking),
+      description: form.description.trim() || null,
+    }
+
     setError('')
+    setSubmitting(true)
+
+    try {
+      await onSave(payload)
+    } catch (err) {
+      setError(formatSubmitError(err))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const inputClass =
-    'w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
+    'w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-100 disabled:text-gray-400'
 
   const labelClass = 'mb-1.5 block text-sm font-medium text-gray-700'
 
@@ -70,7 +142,7 @@ function AddExperienceModal({ onClose, onSave }) {
         <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-6 py-5">
           <div>
             <h2 className="text-xl font-semibold text-gray-800">
-              Add New Experience
+              {isEditing ? 'Edit Experience' : 'Add New Experience'}
             </h2>
             <p className="mt-1 text-sm text-gray-500">
               Enter your internship or work experience details.
@@ -80,7 +152,8 @@ function AddExperienceModal({ onClose, onSave }) {
           <button
             type="button"
             onClick={onClose}
-            className="text-2xl text-gray-500 hover:text-gray-800"
+            disabled={submitting}
+            className="text-2xl text-gray-500 hover:text-gray-800 disabled:opacity-50"
           >
             ×
           </button>
@@ -263,16 +336,22 @@ function AddExperienceModal({ onClose, onSave }) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              disabled={submitting}
+              className="rounded-md border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             >
               Cancel
             </button>
 
             <button
               type="submit"
-              className="rounded-md bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+              disabled={submitting}
+              className="rounded-md bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              Save Experience
+              {submitting
+                ? 'Saving...'
+                : isEditing
+                  ? 'Update Experience'
+                  : 'Save Experience'}
             </button>
           </div>
         </form>

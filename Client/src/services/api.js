@@ -339,6 +339,23 @@ const api = {
       get('/placements/stats'),
   },
 
+  workExperience: {
+    list: () =>
+      get('/work-experience'),
+
+    byId: (id) =>
+      get(`/work-experience/${encodeURIComponent(id)}`),
+
+    create: (body) =>
+      post('/work-experience', body),
+
+    update: (id, body) =>
+      put(`/work-experience/${encodeURIComponent(id)}`, body),
+
+    remove: (id) =>
+      del(`/work-experience/${encodeURIComponent(id)}`),
+  },
+
   files: {
     url: (path) =>
       `${API_BASE_URL.replace(/\/api$/, '')}${path.startsWith('/') ? path : `/${path}`}`,

@@ -1,5 +1,8 @@
+function ExperienceCard({ experience, deleting = false, onEdit, onDelete }) {
+  const tagsDisplay = Array.isArray(experience.tags)
+    ? experience.tags.join(', ')
+    : experience.tags || ''
 
-function ExperienceCard({ experience, onEdit, onDelete }) {
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
       <div className="flex items-start justify-between">
@@ -19,7 +22,8 @@ function ExperienceCard({ experience, onEdit, onDelete }) {
           <button
             type="button"
             onClick={onEdit}
-            className="text-sm font-medium text-blue-600 hover:text-blue-800"
+            disabled={deleting}
+            className="text-sm font-medium text-blue-600 hover:text-blue-800 disabled:opacity-50"
           >
             Edit
           </button>
@@ -27,9 +31,10 @@ function ExperienceCard({ experience, onEdit, onDelete }) {
           <button
             type="button"
             onClick={onDelete}
-            className="text-sm font-medium text-red-600 hover:text-red-800"
+            disabled={deleting}
+            className="text-sm font-medium text-red-600 hover:text-red-800 disabled:opacity-50"
           >
-            Delete
+            {deleting ? 'Deleting...' : 'Delete'}
           </button>
         </div>
       </div>
@@ -54,9 +59,9 @@ function ExperienceCard({ experience, onEdit, onDelete }) {
           : experience.endDate || 'Not specified'}
       </p>
 
-      {experience.tags && (
+      {tagsDisplay && (
         <p className="mt-2 text-sm text-gray-600">
-          <strong>Skills:</strong> {experience.tags}
+          <strong>Skills:</strong> {tagsDisplay}
         </p>
       )}
 
