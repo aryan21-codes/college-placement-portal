@@ -6,9 +6,12 @@ import {
   BarChart3,
   ChevronDown,
   CircleHelp,
+  GraduationCap,
   Sparkles,
 } from 'lucide-react';
 import './Sidebar.css';
+
+const STUDENT_PORTAL_URL = import.meta.env.VITE_STUDENT_URL || '/';
 
 function Sidebar() {
   return (
@@ -34,6 +37,14 @@ function Sidebar() {
         >
           <Users size={19} />
         </NavLink>
+
+        <a
+          href={STUDENT_PORTAL_URL}
+          className="rail-icon"
+          title="Student Portal"
+        >
+          <GraduationCap size={19} />
+        </a>
 
         <div className="rail-icon" title="Notices">
           <Bell size={19} />

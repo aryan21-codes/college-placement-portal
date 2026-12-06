@@ -1,8 +1,16 @@
-const API_BASE_URL = 'http://localhost:5001/api';
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? 'http://localhost:5001/api' : '/api')
+).replace(/\/+$/, '');
 
 async function apiRequest(endpoint, options = {}) {
   const headers = new Headers(options.headers || {});
   const isFormData = options.body instanceof FormData;
+  const token = localStorage.getItem('accessToken');
+
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
 
   if (!isFormData && options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');

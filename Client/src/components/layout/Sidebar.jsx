@@ -1,7 +1,11 @@
 
+const PLACEMENT_PORTAL_URL =
+  import.meta.env.VITE_PLACEMENT_URL || '/placement/placement-statistics'
+
 const navigationItems = [
   { name: 'Dashboard', icon: '⌂', page: 'dashboard' },
   { name: 'My Profile', icon: '👤', page: 'profile' },
+  { name: 'Placement Statistics', icon: '📊', href: PLACEMENT_PORTAL_URL },
   { name: 'Jobs & Internships', icon: '💼' },
   { name: 'Assessments', icon: '📝' },
   { name: 'Interviews', icon: '🎤' },
@@ -30,22 +34,33 @@ function Sidebar({ currentPage, onNavigate, user }) {
           Main Menu
         </p>
 
-        {navigationItems.map((item) => (
-          <button
-            key={item.name}
-            type="button"
-            disabled={!item.page}
-            onClick={() => item.page && onNavigate(item.page)}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium transition ${
-              currentPage === item.page
-                ? 'bg-blue-50 text-blue-700'
-                : 'text-slate-600 hover:bg-slate-100'
-            } ${!item.page ? 'cursor-not-allowed opacity-70' : ''}`}
-          >
-            <span className="text-lg">{item.icon}</span>
-            <span>{item.name}</span>
-          </button>
-        ))}
+        {navigationItems.map((item) =>
+          item.href ? (
+            <a
+              key={item.name}
+              href={item.href}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-100"
+            >
+              <span className="text-lg">{item.icon}</span>
+              <span>{item.name}</span>
+            </a>
+          ) : (
+            <button
+              key={item.name}
+              type="button"
+              disabled={!item.page}
+              onClick={() => item.page && onNavigate(item.page)}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium transition ${
+                currentPage === item.page
+                  ? 'bg-blue-50 text-blue-700'
+                  : 'text-slate-600 hover:bg-slate-100'
+              } ${!item.page ? 'cursor-not-allowed opacity-70' : ''}`}
+            >
+              <span className="text-lg">{item.icon}</span>
+              <span>{item.name}</span>
+            </button>
+          )
+        )}
       </nav>
 
       <div className="border-t border-slate-200 pt-5">
