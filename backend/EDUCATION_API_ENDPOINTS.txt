@@ -1,0 +1,362 @@
+================================================================================
+COLLEGE PLACEMENT PORTAL - API ENDPOINTS DOCUMENTATION
+MODULE 4: EDUCATION PROFILE
+MODULE 5: SEMESTER RESULTS
+MODULE 6: DOCUMENT MANAGEMENT
+================================================================================
+Base URL: http://localhost:5001/api
+
+--------------------------------------------------------------------------------
+MODULE 4: EDUCATION PROFILE
+Router: backend/src/modules/education/education.routes.js
+Base Route: /api/education
+--------------------------------------------------------------------------------
+
+STATUS ENUMS & AUTHORIZATION RULES:
+- Verification Statuses: "PENDING", "VERIFIED", "REJECTED" (strict enum).
+  * Invalid values are strictly rejected with HTTP 400 (never silently defaulted).
+- Lock Statuses: "LOCKED", "UNLOCKED" (strict enum).
+  * Invalid values are strictly rejected with HTTP 400 (never silently defaulted).
+- Authorization:
+  * Only authorized FPC or ADMIN roles can verify or lock/unlock education records.
+  * Normal STUDENT accounts are blocked with HTTP 403 if they attempt to modify verificationStatus or lockStatus.
+  * When an education profile is LOCKED, any modification (PUT/DELETE) is blocked with HTTP 403.
+- Partial Update Semantics:
+  * PUT /api/education/:id only updates explicitly supplied fields.
+  * Omitted fields are preserved from database values without being overwritten or reset.
+
+1. POST /api/education
+   Description: Create a new education qualification record.
+   Headers: Content-Type: application/json
+   Request Body:
+   {
+     "studentId": "uuid-string",
+     "institutionName": "CMR Institute of Technology, Bangalore",
+     "boardOrUniversity": "VTU",
+     "degreeOrProgram": "B.E.",
+     "department": "Department of Engineering",
+     "branch": "Information Science and Engineering",
+     "educationType": "CURRENT", // CURRENT, CLASS_12, CLASS_10, DIPLOMA, POST_GRADUATION, OTHER
+     "studyMode": "Full Time",   // Defaults to "Full Time"
+     "startYear": 2023,
+     "endYear": 2027,
+     "cgpa": 8.83,
+     "percentage": 88.3,
+     "verificationStatus": "PENDING", // PENDING, VERIFIED, REJECTED (defaults to PENDING)
+     "lockStatus": "UNLOCKED",        // UNLOCKED, LOCKED (defaults to UNLOCKED)
+     "institutionalRollNo": "1CR23IS058", // Current course specific
+     "currentSemester": "7th",             // Current course specific
+     "passoutBatch": 2027                 // Current course specific
+   }
+   Response (201 Created): Education object with nested semesterResults and documents.
+   Error (400 Bad Request): Missing required fields or invalid verificationStatus / lockStatus.
+
+2. GET /api/education
+   Description: Retrieve all education records with optional filters.
+   Query Parameters (optional filters):
+     - studentId: Filter by student UUID
+     - educationType: Filter by CURRENT, CLASS_12, CLASS_10, etc.
+     - verificationStatus: Filter by PENDING, VERIFIED, REJECTED
+     - lockStatus: Filter by LOCKED, UNLOCKED
+   Response (200 OK): Array of education records.
+
+3. GET /api/education/:id
+   Description: Retrieve a single education record by its UUID.
+   URL Parameters:
+     - id: Education record UUID
+   Response (200 OK): Education record with nested student info, semesterResults, and documents.
+   Error (404 Not Found): Record does not exist.
+
+4. GET /api/education/student/:studentId
+   Description: Retrieve all education records for a specific student.
+   URL Parameters:
+     - studentId: Student UUID
+   Response (200 OK): Array of education records for the student ordered chronologically.
+
+5. GET /api/education/student/:studentId/gaps
+   Description: Calculate system-computed education gaps between consecutive qualifications.
+   URL Parameters:
+     - studentId: Student UUID
+   Response (200 OK):
+   {
+     "studentId": "uuid-string",
+     "totalGaps": 1,
+     "gaps": [
+       {
+         "gapYears": "1 Years Gap",
+         "gapYearsCount": 1,
+         "gapBetween": "12th at NARAYANA PU COLLEGE and B.E. (Information Science and Engineering at CMR Institute of Technology, Bangalore)",
+         "reason": "Calculated by System",
+         "verificationStatus": "VERIFIED",
+         "lockStatus": "LOCKED",
+         "fromEducationId": "uuid-1",
+         "toEducationId": "uuid-2"
+       }
+     ]
+   }
+
+6. PUT /api/education/:id
+   Description: Partially update an education qualification record.
+   Partial Update Behavior:
+     - Only normalizes fields explicitly provided in the request payload.
+     - Omitted fields (e.g. verificationStatus, lockStatus, studyMode) are never overwritten or reset to defaults.
+   URL Parameters:
+     - id: Education record UUID
+   Request Body: Fields to update (e.g. { "institutionName": "New Name" })
+   Response (200 OK): Updated education object.
+   Error (400 Bad Request): Validation errors or invalid status enum values.
+   Error (403 Forbidden):
+     - If record is LOCKED and request does not unlock it.
+     - If actor is STUDENT and attempts to update verificationStatus or lockStatus.
+   Error (404 Not Found): Record does not exist.
+
+7. DELETE /api/education/:id
+   Description: Delete an education qualification record. Blocked if the profile is LOCKED.
+   URL Parameters:
+     - id: Education record UUID
+   Response (200 OK): { "message": "Education record deleted successfully", "educationId": ":id" }
+   Error (403 Forbidden): If profile is LOCKED.
+   Error (404 Not Found): Record does not exist.
+
+8. PATCH /api/education/:id/verify
+   Description: Update verification status for an education record (restricted to ADMIN/FPC).
+   URL Parameters:
+     - id: Education record UUID
+   Request Body:
+   {
+     "status": "VERIFIED" // Required: PENDING, VERIFIED, REJECTED
+   }
+   Response (200 OK): { "message": "Education status updated to VERIFIED", "education": { ... } }
+   Error (400 Bad Request): Invalid status or missing status.
+   Error (401 Unauthorized): Missing or invalid authentication token.
+   Error (403 Forbidden): If authenticated user has role STUDENT.
+   Error (404 Not Found): Record does not exist.
+
+9. PATCH /api/education/:id/lock
+   Description: Lock or unlock an education record (restricted to ADMIN/FPC).
+   URL Parameters:
+     - id: Education record UUID
+   Request Body:
+   {
+     "status": "LOCKED" // Required: LOCKED, UNLOCKED
+   }
+   Response (200 OK): { "message": "Education lock status updated to LOCKED", "education": { ... } }
+   Error (400 Bad Request): Invalid status or missing status.
+   Error (401 Unauthorized): Missing or invalid authentication token.
+   Error (403 Forbidden): If authenticated user has role STUDENT.
+   Error (404 Not Found): Record does not exist.
+
+
+--------------------------------------------------------------------------------
+MODULE 5: SEMESTER RESULTS
+Router: backend/src/modules/semester-results/semester.routes.js
+Base Route: /api/semester-results
+--------------------------------------------------------------------------------
+
+NORMALIZATION, BULK VALIDATION & PARENT CGPA SYNC:
+- Partial Update Semantics:
+  * PUT /api/semester-results/:id updates only provided fields.
+  * Omitted fields (e.g. ongoingBacklogs, totalBacklogs) are NOT overwritten or reset to 0.
+- Bulk Upload Validation (POST /api/semester-results/bulk):
+  * Conflicting education IDs within rows or with the payload educationId are rejected with HTTP 400.
+  * Duplicate semester numbers within the bulk request are rejected with HTTP 400.
+  * Semester numbers must be integers between 1 and 12.
+  * SGPA and CGPA must be numbers between 0.0 and 10.0.
+  * Parent education record must exist; if not found, returns HTTP 404.
+  * Batch processing runs atomically inside a database transaction ($transaction).
+- Parent Education CGPA & Percentage Synchronization:
+  * Automatically recomputed across single create, single update, single delete, and bulk upsert.
+  * Formula: percentage = Number((cgpa * 10).toFixed(2)) based on the latest semester result.
+  * When all semester results are deleted, parent education CGPA and percentage safely reset to null.
+
+1. POST /api/semester-results
+   Description: Create or upsert a single semester result for an education record.
+   Headers: Content-Type: application/json
+   Request Body:
+   {
+     "educationId": "education-uuid",
+     "semester": 1,              // Integer 1 to 12
+     "sgpa": 8.55,               // Float 0.0 to 10.0
+     "cgpa": 8.55,               // Float 0.0 to 10.0
+     "ongoingBacklogs": 0,       // Non-negative integer (defaults to 0 on POST)
+     "totalBacklogs": 0          // Non-negative integer (defaults to 0 on POST)
+   }
+   Response (201 Created): Created or updated semester result object; automatically syncs parent education CGPA.
+   Error (400 Bad Request): Validation failed.
+   Error (403 Forbidden): If parent education profile is LOCKED.
+   Error (404 Not Found): Parent education record not found.
+
+2. POST /api/semester-results/bulk
+   Description: Bulk create or upsert multiple semester results atomically in a transaction.
+   Headers: Content-Type: application/json
+   Request Body:
+   {
+     "educationId": "education-uuid",
+     "results": [
+       { "semester": 1, "cgpa": 8.55, "sgpa": 8.55, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+       { "semester": 2, "cgpa": 8.68, "sgpa": 8.80, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+       { "semester": 3, "cgpa": 8.84, "sgpa": 9.14, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+       { "semester": 4, "cgpa": 8.83, "sgpa": 8.84, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+       { "semester": 5, "cgpa": 8.83, "sgpa": 8.82, "ongoingBacklogs": 0, "totalBacklogs": 0 },
+       { "semester": 6, "cgpa": 8.83, "sgpa": 8.83, "ongoingBacklogs": 0, "totalBacklogs": 0 }
+     ]
+   }
+   Response (201 Created):
+   {
+     "message": "Semester results updated successfully",
+     "educationId": "education-uuid",
+     "count": 6,
+     "data": [ ... ]
+   }
+   Error (400 Bad Request):
+     - Conflicting educationId in row payload.
+     - Duplicate semester numbers within results array.
+     - Invalid semester (outside 1-12) or invalid SGPA/CGPA (outside 0-10).
+   Error (403 Forbidden): If parent education profile is LOCKED.
+   Error (404 Not Found): Parent education record not found.
+
+3. GET /api/semester-results/education/:educationId
+   Description: Retrieve all semester records for a given course sorted by semester ascending.
+   URL Parameters:
+     - educationId: Education record UUID
+   Response (200 OK): Array of semester result records including attached documents.
+
+4. GET /api/semester-results/:id
+   Description: Retrieve a single semester result by UUID.
+   URL Parameters:
+     - id: Semester result UUID
+   Response (200 OK): Semester result object with education details and documents.
+   Error (404 Not Found): Semester result not found.
+
+5. PUT /api/semester-results/:id
+   Description: Partially update an individual semester result.
+   Partial Update Behavior:
+     - Updates only provided fields (e.g. updating SGPA preserves existing ongoingBacklogs and totalBacklogs).
+     - Automatically recalculates parent education CGPA and percentage.
+   URL Parameters:
+     - id: Semester result UUID
+   Request Body: Fields to update (e.g. { "sgpa": 9.5 })
+   Response (200 OK): Updated semester result object.
+   Error (400 Bad Request): Validation errors.
+   Error (403 Forbidden): If parent education profile is LOCKED.
+   Error (404 Not Found): Semester result not found.
+
+6. DELETE /api/semester-results/:id
+   Description: Delete a semester result.
+   CGPA Sync Behavior:
+     - Automatically recalculates parent education CGPA to the latest remaining semester.
+     - If all semesters are deleted, resets parent education CGPA and percentage to null.
+   URL Parameters:
+     - id: Semester result UUID
+   Response (200 OK): { "message": "Semester result deleted successfully", "semesterResultId": ":id" }
+   Error (403 Forbidden): If parent education profile is LOCKED.
+   Error (404 Not Found): Semester result not found.
+
+
+--------------------------------------------------------------------------------
+MODULE 6: DOCUMENT MANAGEMENT
+Router: backend/src/modules/documents/document.routes.js
+Base Route: /api/documents
+--------------------------------------------------------------------------------
+
+RELATIONSHIPS & STORAGE RULES:
+- Binary Storage Protection:
+  * Direct binary data (Buffer) and large base64 data URLs in PostgreSQL are strictly prohibited.
+  * Files reside in external object/disk storage; only metadata is persisted in PostgreSQL.
+- Association Integrity during Updates (PUT /api/documents/:id):
+  * When educationId, semesterResultId, or studentId are provided, their existence in the DB is verified (HTTP 404 if not found).
+  * Semester result must belong to the specified education record (HTTP 400 on mismatch).
+  * Education record and semester result must belong to the specified student (HTTP 400 on mismatch).
+  * Omitted associations are preserved as-is.
+- Non-Destructive Metadata Deletion (DELETE /api/documents/:id):
+  * Deleting document metadata removes only the database record; the physical file on storage is NEVER deleted.
+- Student Documents Route:
+  * GET /api/documents/student/:studentId is registered BEFORE /api/documents/:id to avoid Express route shadowing.
+  * Verifies student exists in DB; returns HTTP 404 if not found, or [] if student exists with no documents.
+
+1. POST /api/documents
+   Description: Register metadata for an uploaded document in PostgreSQL.
+   Headers: Content-Type: application/json
+   Request Body:
+   {
+     "education_id": "education-uuid",         // Optional: link to education record
+     "semester_result_id": "semester-uuid",   // Optional: link to semester record
+     "student_id": "student-uuid",            // Optional: link to student
+     "document_type": "CLASS_10_MARKSHEET",    // CLASS_10_MARKSHEET, CLASS_12_MARKSHEET, CURRENT_DEGREE_MARKSHEET, SEMESTER_MARKSHEET, CERTIFICATE, OTHER
+     "file_name": "10TH MARKS CARD_co....pdf",
+     "file_url": "https://storage.example.com/documents/10th_marks.pdf",
+     "file_size": 312000,                     // In bytes
+     "mime_type": "application/pdf",
+     "uploaded_by": "Rahul Sharma"
+   }
+   Note: Both snake_case and camelCase field names are accepted.
+   Response (201 Created): Document metadata object formatted with both camelCase and snake_case aliases.
+   Error (400 Bad Request): Missing required fields or binary payload detected.
+   Error (404 Not Found): Associated educationId or semesterResultId does not exist.
+
+2. GET /api/documents
+   Description: Retrieve all document metadata with optional filtering.
+   Query Parameters (optional):
+     - educationId / education_id: Filter by education UUID
+     - semesterResultId / semester_result_id: Filter by semester UUID
+     - studentId / student_id: Filter by student UUID
+     - documentType / document_type: Filter by document type
+   Response (200 OK): Array of document metadata objects.
+
+3. GET /api/documents/student/:studentId
+   Description: Retrieve all documents belonging to a specific student.
+   Note: Registered before /:id route in Express router.
+   URL Parameters:
+     - studentId: Student UUID
+   Response (200 OK): Array of document metadata objects (empty array [] if student has no documents).
+   Error (404 Not Found): If studentId does not exist in the database.
+
+4. GET /api/documents/:id
+   Description: Retrieve single document metadata by UUID.
+   URL Parameters:
+     - id: Document UUID
+   Response (200 OK): Document metadata object with linked education, semester, and student info.
+   Error (404 Not Found): Document does not exist.
+
+5. GET /api/documents/education/:educationId
+   Description: Retrieve all marksheets and certificates attached to an education record.
+   URL Parameters:
+     - educationId: Education record UUID
+   Response (200 OK): Array of document metadata objects.
+
+6. GET /api/documents/semester/:semesterResultId
+   Description: Retrieve document metadata attached to a specific semester.
+   URL Parameters:
+     - semesterResultId: Semester result UUID
+   Response (200 OK): Array of document metadata objects for the semester.
+
+7. PUT /api/documents/:id
+   Description: Partially update document metadata with strict association validation.
+   Association Validation:
+     - Verifies provided educationId, semesterResultId, or studentId exist (HTTP 404).
+     - Verifies semesterResultId belongs to educationId (HTTP 400 on mismatch).
+     - Verifies educationId / semesterResultId belong to studentId (HTTP 400 on mismatch).
+     - Preserves existing associations if omitted in update payload.
+   URL Parameters:
+     - id: Document UUID
+   Request Body: Fields to update (e.g. { "fileName": "new_name.pdf" })
+   Response (200 OK): Updated document metadata object.
+   Error (400 Bad Request): Association mismatch or binary payload detected.
+   Error (404 Not Found): Document or associated entity not found.
+
+8. DELETE /api/documents/:id
+   Description: Delete document metadata record from PostgreSQL database.
+   Physical File Protection: Does NOT delete the physical binary file from disk/object storage.
+   URL Parameters:
+     - id: Document UUID
+   Response (200 OK): { "message": "Document metadata deleted successfully", "documentId": ":id" }
+   Error (404 Not Found): Document metadata record not found.
+
+================================================================================
+HTTP ERROR STATUS CODES SUMMARY:
+- 400 Bad Request: Validation failure, conflicting education IDs, duplicate semesters, or association mismatches.
+- 401 Unauthorized: Missing or invalid authentication token.
+- 403 Forbidden: Modifying a LOCKED education/semester record, or student attempting verify/lock operations.
+- 404 Not Found: Entity (Education, Semester Result, Student, or Document) does not exist.
+- 500 Internal Server Error: Unexpected server error.
+================================================================================
