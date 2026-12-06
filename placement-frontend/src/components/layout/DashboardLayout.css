@@ -1,0 +1,96 @@
+
+.app-layout {
+  display: flex;
+  height: 100vh;
+  width: 100%;
+  overflow: hidden;
+}
+
+.main-area {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page-content {
+  flex: 1;
+  min-height: 0;
+  padding: 30px 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.page-content.full-bleed {
+  padding: 0;
+  background-color: #F8FAFC;
+}
+
+
+/* Temporary page placeholders */
+.placeholder-panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 28px;
+  box-shadow: var(--card-shadow);
+}
+
+.placeholder-panel h2 {
+  font-size: 17px;
+  margin-bottom: 8px;
+}
+
+.placeholder-panel p {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.welcome-panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 32px;
+  box-shadow: var(--card-shadow);
+}
+
+.welcome-panel .welcome-label {
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+
+.welcome-panel h2 {
+  font-size: 24px;
+  letter-spacing: -0.6px;
+  margin-bottom: 10px;
+}
+
+.welcome-panel p {
+  max-width: 600px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .sidebar {
+    width: 220px;
+    min-width: 220px;
+  }
+
+  .topbar {
+    padding: 0 20px;
+  }
+
+  .page-content {
+    padding: 22px 20px;
+  }
+}

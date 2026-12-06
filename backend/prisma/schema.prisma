@@ -40,7 +40,6 @@ enum EducationStatus {
   COMPLETED
   DISCONTINUED
 }
-
 enum DocumentType {
   CLASS_10_MARKSHEET
   CLASS_12_MARKSHEET
@@ -217,6 +216,23 @@ model Student {
 
   identityVerified Boolean @default(false)
 
+  course               String?
+  program              String?
+  category             String?
+  currentAddress       String?
+  permanentAddress     String?
+  tenthPercentage      Float?
+  tenthBoard           String?
+  tenthPassingYear     Int?
+  twelfthPercentage    Float?
+  twelfthBoard         String?
+  twelfthPassingYear   Int?
+  isLateralEntry       Boolean? @default(false)
+  hasBacklogs          Boolean? @default(false)
+  collegeName          String?
+  resumeFileName       String?
+  resumeUrl            String?
+
   user    User     @relation(fields: [userId], references: [id])
   college College? @relation(fields: [collegeId], references: [id])
 
@@ -225,6 +241,8 @@ model Student {
   workExperiences               WorkExperience[]
   profileChangeRequests         ProfileChangeRequest[]
   applications                  Application[]
+  cycleEnrollments              StudentPlacementCycle[]
+  offers                        Offer[]
   auditLogs                     AuditLog[]
   identityVerificationSessions  IdentityVerificationSession[]
   contactVerificationChallenges ContactVerificationChallenge[]
@@ -563,25 +581,117 @@ model Company {
   name     String
   website  String?
   location String?
+  logoUrl  String?
 
   drives PlacementDrive[]
 }
 
 // ==========================================
-// PLACEMENT DRIVE
+// PLACEMENT CYCLE & DRIVE
 // ==========================================
 
+model PlacementCycle {
+  id          String                  @id @default(uuid())
+  title       String
+  slug        String                  @unique
+  startDate   DateTime
+  endDate     DateTime
+  description String?
+  isCurrent   Boolean                 @default(false)
+  drives      PlacementDrive[]
+  enrollments StudentPlacementCycle[]
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @default(now()) @updatedAt
+}
+
 model PlacementDrive {
-  id         String   @id @default(uuid())
-  companyId  String
-  title      String
-  packageLPA Float
-  minCGPA    Float
-  deadline   DateTime
+  id                   String                  @id @default(uuid())
+  companyId            String
+  cycleId              String?
+  title                String
+  jobFunction          String?
+  packageLPA           Float                   @default(0)
+  ctcRange             String?
+  minCGPA              Float                   @default(0)
+  tenthPercentage      Float?
+  twelfthPercentage    Float?
+  allowedBacklogs      Int?
+  eligibleBatch        String?
+  applicableCourses    Json?
+  applicationStartDate DateTime?
+  deadline             DateTime?
+  status               String                  @default("Accepting Applications")
+  jobType              String                  @default("Full Time")
+  workMode             String?
+  jobSource            String                  @default("Campus Placement")
+  location             String?
+  joiningPeriod        String?
+  bondAgreement        String?
+  companyProfile       String?
+  roleDescription      String?
+  requiredSkills       Json?
+  perksAndBenefits     String?
+  screeningQuestions   Json?
+  placementTier        String?
+  industryDomain       String?
+  offerPolicy          String?
+  withdrawalPolicy     String?
+  dateOfVisit          String?
+  collaborators        Json?
+  stages               Json?
+  extractionMeta       Json?
+  createdById          String?
 
-  company Company @relation(fields: [companyId], references: [id])
-
+  company      Company           @relation(fields: [companyId], references: [id])
+  cycle        PlacementCycle?   @relation(fields: [cycleId], references: [id])
   applications Application[]
+  offers       Offer[]
+  attachments  DriveAttachment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model DriveAttachment {
+  id         String         @id @default(uuid())
+  driveId    String
+  fileName   String
+  fileType   String         @default("application/pdf")
+  fileSize   Int
+  fileData   Bytes
+  uploadedAt DateTime       @default(now())
+  drive      PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@index([driveId])
+}
+
+model StudentPlacementCycle {
+  id         String         @id @default(uuid())
+  studentId  String
+  cycleId    String
+  enrolledAt DateTime       @default(now())
+  student    Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  cycle      PlacementCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, cycleId])
+  @@index([cycleId])
+  @@index([studentId])
+}
+
+model Offer {
+  id         String         @id @default(uuid())
+  studentId  String
+  driveId    String
+  offeredCTC String?
+  ctcValue   Float?
+  location   String?
+  offerDate  DateTime       @default(now())
+  student    Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  drive      PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, driveId])
+  @@index([studentId])
+  @@index([driveId])
 }
 
 // ==========================================
@@ -589,13 +699,15 @@ model PlacementDrive {
 // ==========================================
 
 model Application {
-  id           String            @id @default(uuid())
-  studentId    String
-  driveId      String
+  id             String            @id @default(uuid())
+  studentId      String
+  driveId        String
 
-  status       ApplicationStatus @default(APPLIED)
-  currentStage Int               @default(0)
-  appliedAt    DateTime          @default(now())
+  status         ApplicationStatus @default(APPLIED)
+  currentStage   Int               @default(0)
+  stage          Int               @default(0)
+  resumeFileName String?
+  appliedAt      DateTime          @default(now())
 
   student Student        @relation(fields: [studentId], references: [id])
   drive   PlacementDrive @relation(fields: [driveId], references: [id])

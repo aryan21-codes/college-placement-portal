@@ -1,0 +1,68 @@
+.floating-help-widget {
+  position: fixed;
+  bottom: 22px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 1000;
+  pointer-events: auto;
+}
+
+.help-speech-bubble {
+  background: #ffffff;
+  border: 1px solid #E2E8F0;
+  border-radius: 9px;
+  padding: 8px 14px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+  text-align: left;
+  position: relative;
+}
+
+.help-speech-bubble::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%) rotate(45deg);
+  width: 10px;
+  height: 10px;
+  background: #ffffff;
+  border-right: 1px solid #E2E8F0;
+  border-top: 1px solid #E2E8F0;
+}
+
+.bubble-greeting {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1E293B;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.bubble-subtext {
+  font-size: 11px;
+  color: #64748B;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.help-icon-button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #0077D7;
+  color: #ffffff;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 119, 215, 0.35);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.help-icon-button:hover {
+  background: #0060B2;
+  transform: scale(1.05);
+}

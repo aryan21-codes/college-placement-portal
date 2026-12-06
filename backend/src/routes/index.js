@@ -7,6 +7,7 @@ const profileRequestRoutes = require("../modules/profile-requests/request.routes
 const identityVerificationRoutes = require("../modules/identity-verification/identity-verification.routes");
 const companyRoutes = require("./company.routes");
 const placementRoutes = require("./placement.routes");
+const jobRoutes = require("./job.routes");
 const documentRoutes = require("../modules/documents/document.routes");
 const semesterRoutes = require("../modules/semester-results/semester.routes");
 const educationRoutes = require("../modules/education/education.routes");
@@ -23,6 +24,7 @@ router.use("/profile-requests", profileRequestRoutes);
 router.use("/identity-verification", identityVerificationRoutes);
 router.use("/companies", companyRoutes);
 router.use("/placements", placementRoutes);
+router.use("/jobs", jobRoutes);
 router.use("/applications", applicationRoutes);
 router.use("/documents", documentRoutes);
 router.use("/semester-results", semesterRoutes);

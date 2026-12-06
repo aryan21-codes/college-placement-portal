@@ -35,8 +35,8 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
     })
   );
 
-  app.use(express.json({ limit: "1mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+  app.use(express.json({ limit: "2mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
   // Public health check
   app.get("/health", asyncHandler(async (req, res) => {

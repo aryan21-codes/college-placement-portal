@@ -1,0 +1,731 @@
+.job-profile-wrapper {
+  width: 100%;
+  min-height: calc(100vh - 70px);
+  background: #F8FAFC;
+  padding: 0;
+}
+
+/* Top Warning Bar */
+.job-profile-warning-bar {
+  background: #FFFBEB;
+  border-bottom: 1px solid #FDE68A;
+  padding: 10px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #B45309;
+  font-size: 12.5px;
+}
+
+.warning-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.warning-info-icon {
+  color: #D97706;
+}
+
+.warning-file-icon {
+  color: #B45309;
+}
+
+/* Main Box */
+.job-profile-main-box {
+  background: #ffffff;
+  padding: 24px 32px 48px;
+}
+
+/* Breadcrumbs */
+.job-profile-breadcrumbs {
+  font-size: 12.5px;
+  color: #64748B;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.job-profile-breadcrumbs a {
+  color: #64748B;
+  text-decoration: none;
+}
+
+.job-profile-breadcrumbs a:hover {
+  color: #0077D7;
+  text-decoration: underline;
+}
+
+.breadcrumb-separator {
+  color: #CBD5E1;
+}
+
+.breadcrumb-current {
+  color: #1E293B;
+  font-weight: 500;
+}
+
+/* Header */
+.job-profile-title-header {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #E2E8F0;
+  margin-bottom: 24px;
+}
+
+.company-logo-badge {
+  width: 52px;
+  height: 52px;
+  background: #008542;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.header-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.job-main-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #1E293B;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.company-subinfo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.company-bold {
+  font-weight: 600;
+  color: #334155;
+}
+
+.bullet-dot {
+  color: #94A3B8;
+}
+
+.visit-date-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #64748B;
+}
+
+.cal-icon {
+  color: #0077D7;
+}
+
+.not-updated {
+  color: #94A3B8;
+  font-style: italic;
+}
+
+.info-circle-icon {
+  color: #94A3B8;
+  cursor: pointer;
+}
+
+.job-type-tags {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.type-tag {
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 500;
+}
+
+/* 3-Column Content Layout */
+.job-profile-content-grid {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) 260px;
+  gap: 28px;
+  align-items: start;
+}
+
+/* Left Vertical Sub-menu */
+.job-vertical-menu {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #E2E8F0;
+  padding-right: 14px;
+}
+
+.menu-tab-btn {
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: #64748B;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+  font-family: inherit;
+}
+
+.menu-tab-btn:hover {
+  background: #F8FAFC;
+  color: #0077D7;
+}
+
+.menu-tab-btn.active {
+  color: #0077D7;
+  font-weight: 600;
+  background: #F0F7FF;
+}
+
+/* Middle Content Area */
+.job-middle-content {
+  min-width: 0;
+  padding-right: 16px;
+}
+
+.tab-pane-content h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1E293B;
+  margin: 0 0 16px;
+}
+
+.section-title-with-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.section-title-with-info h3,
+.section-title-with-info h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+/* Collaborators Avatars */
+.collaborator-avatars-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.collaborator-avatar-circle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.collaborator-avatar-circle.small {
+  width: 28px;
+  height: 28px;
+  font-size: 10px;
+}
+
+.collaborators-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.collab-detail-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+}
+
+.collab-meta {
+  display: flex;
+  flex-direction: column;
+}
+
+.collab-meta strong {
+  font-size: 13px;
+  color: #1E293B;
+}
+
+.collab-meta span {
+  font-size: 11.5px;
+  color: #64748B;
+}
+
+/* Summary Key-Value List (Image 3) */
+.summary-section-header {
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 16px;
+  padding-top: 8px;
+  border-top: 1px solid #E2E8F0;
+}
+
+.summary-key-value-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.summary-row {
+  display: flex;
+  padding: 10px 0;
+  border-bottom: 1px solid #F1F5F9;
+  font-size: 12.5px;
+}
+
+.summary-key {
+  width: 240px;
+  color: #64748B;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.summary-val {
+  color: #1E293B;
+  flex: 1;
+}
+
+.info-inline {
+  color: #94A3B8;
+  vertical-align: middle;
+}
+
+.completed-badge {
+  background: #10B981;
+  color: #ffffff;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.completed-badge.badge-draft {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+.completed-badge.badge-accepting {
+  background: #0284C7;
+  color: #ffffff;
+}
+
+.workflow-step-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.workflow-card-meta {
+  font-size: 11.5px;
+  color: #0077D7;
+  font-weight: 500;
+}
+
+.workflow-card-extra-note {
+  font-size: 11.5px;
+  color: #64748B;
+  margin-top: 2px;
+}
+
+.detail-rich-block {
+  margin-top: 20px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 16px;
+}
+
+.detail-rich-block h4 {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 8px;
+}
+
+.detail-rich-block p {
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.link-text {
+  color: #0077D7;
+  cursor: pointer;
+}
+
+.copy-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  color: #0077D7;
+  cursor: pointer;
+  font-size: 12.5px;
+  padding: 0;
+  font-family: inherit;
+}
+
+.copy-link-btn:hover {
+  text-decoration: underline;
+}
+
+.process-status-row {
+  align-items: flex-start;
+}
+
+.process-stages-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.process-stage-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.green-check {
+  color: #10B981;
+}
+
+.stage-name {
+  color: #334155;
+}
+
+.stage-shortlist-link {
+  color: #0077D7;
+  cursor: pointer;
+  margin-left: 12px;
+}
+
+.stage-shortlist-link:hover {
+  text-decoration: underline;
+}
+
+/* Hiring Workflow Flowchart (Image 1) */
+.workflow-flowchart-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 0 40px;
+}
+
+.workflow-card {
+  width: 320px;
+  background: #ffffff;
+  border: 1px solid #E2E8F0;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px 20px;
+}
+
+.application-card {
+  width: 140px;
+  padding: 10px 14px;
+  gap: 8px;
+}
+
+.workflow-card-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.workflow-card-icon {
+  margin-bottom: 4px;
+}
+
+.step-icon-amber {
+  color: #F59E0B;
+}
+
+.step-icon-gray {
+  color: #94A3B8;
+}
+
+.workflow-card-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #334155;
+}
+
+.workflow-card-note {
+  font-size: 11.5px;
+  color: #94A3B8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.prohibition-sign {
+  font-size: 13px;
+  color: #94A3B8;
+}
+
+.workflow-arrow-connector {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 38px;
+}
+
+.arrow-line {
+  width: 1.5px;
+  height: 28px;
+  background: #CBD5E1;
+}
+
+.arrow-head {
+  width: 0;
+  height: 0;
+  border-left: 4.5px solid transparent;
+  border-right: 4.5px solid transparent;
+  border-top: 6px solid #CBD5E1;
+}
+
+/* Details Grid */
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.detail-item {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detail-label {
+  font-size: 11.5px;
+  color: #64748B;
+}
+
+.detail-value {
+  font-size: 13.5px;
+  color: #1E293B;
+}
+
+/* Eligibility & Assessment Cards */
+.eligibility-table-card,
+.assessment-card {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  padding: 16px 20px;
+}
+
+.eligibility-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid #E2E8F0;
+  font-size: 13px;
+}
+
+.eligibility-row:last-child {
+  border-bottom: none;
+}
+
+.courses-tag-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.course-tag {
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1D4ED8;
+  font-size: 12.5px;
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+.doc-download-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  margin-bottom: 10px;
+}
+
+.doc-info {
+  flex: 1;
+  margin-left: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-info strong {
+  font-size: 13px;
+  color: #1E293B;
+}
+
+.doc-info span {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.doc-download-action {
+  background: #ffffff;
+  border: 1px solid #E2E8F0;
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: #0077D7;
+}
+
+/* Right Sidebar (Image 3) */
+.job-right-sidebar {
+  border-left: 1px solid #E2E8F0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.no-applicants-btn {
+  width: 100%;
+  background: #0077D7;
+  color: #ffffff;
+  border: none;
+  padding: 8px 14px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+}
+
+.application-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.progress-title {
+  font-size: 12px;
+  color: #64748B;
+}
+
+.progress-count {
+  font-size: 12.5px;
+  color: #1E293B;
+}
+
+.process-completed-card {
+  padding: 24px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: #FAFAFA;
+}
+
+.circle-check-wrapper {
+  color: #10B981;
+}
+
+.process-completed-text {
+  font-size: 11.5px;
+  color: #64748B;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.activity-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.activity-header {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.activity-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.activity-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #94A3B8;
+}
+
+.activity-label {
+  font-size: 11.5px;
+  color: #64748B;
+}

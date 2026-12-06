@@ -1,0 +1,200 @@
+.report-page-container {
+  width: 100%;
+  min-height: calc(100vh - 70px);
+  background: #ffffff;
+  padding: 24px 36px 48px;
+}
+
+/* Breadcrumbs */
+.report-breadcrumbs {
+  font-size: 12.5px;
+  color: #64748B;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.report-breadcrumbs a {
+  color: #64748B;
+  text-decoration: none;
+}
+
+.report-breadcrumbs a:hover {
+  color: #0077D7;
+  text-decoration: underline;
+}
+
+.crumb-slash {
+  color: #CBD5E1;
+}
+
+.crumb-active {
+  color: #1E293B;
+  font-weight: 500;
+}
+
+.report-main-title {
+  font-size: 19px;
+  font-weight: 600;
+  color: #1E293B;
+  margin: 0 0 28px;
+}
+
+/* Toolbar & Section Heading */
+.report-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.report-section-heading {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #334155;
+  margin: 0;
+}
+
+.report-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.action-toggle-link {
+  background: none;
+  border: none;
+  color: #0077D7;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+  transition: color 0.15s ease;
+}
+
+.action-toggle-link:hover {
+  text-decoration: underline;
+  color: #00569E;
+}
+
+.action-toggle-link.active {
+  font-weight: 700;
+  color: #00569E;
+  text-decoration: underline;
+}
+
+.export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  color: #0077D7;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+}
+
+.export-btn:hover {
+  text-decoration: underline;
+  color: #00569E;
+}
+
+/* Table */
+.report-table-wrapper {
+  overflow-x: auto;
+  border-top: 1px solid #E2E8F0;
+}
+
+.report-status-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.report-status-table th {
+  padding: 12px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  border-bottom: 1px solid #E2E8F0;
+  background: #FAFAFA;
+  white-space: nowrap;
+}
+
+.report-status-table td {
+  padding: 13px 14px;
+  font-size: 12px;
+  color: #475569;
+  border-bottom: 1px solid #F1F5F9;
+  white-space: nowrap;
+}
+
+.report-table-row:hover {
+  background-color: #F8FAFC;
+}
+
+.td-student-name {
+  color: #0077D7;
+  font-weight: 500;
+}
+
+.student-blue-link {
+  color: #0077D7;
+  cursor: pointer;
+}
+
+.student-blue-link:hover {
+  text-decoration: underline;
+}
+
+.td-roll-num {
+  font-family: monospace;
+  color: #334155;
+  font-size: 11.5px;
+}
+
+.td-company-name strong {
+  color: #1E293B;
+  font-weight: 600;
+}
+
+.td-job-title {
+  position: relative;
+  cursor: pointer;
+}
+
+.job-title-relative {
+  position: relative;
+  display: inline-block;
+}
+
+.job-title-hover-popover {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 50;
+  background: #ffffff;
+  border: 1px solid #E2E8F0;
+  padding: 8px 12px;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  font-size: 12px;
+  font-weight: 500;
+  color: #1E293B;
+  white-space: nowrap;
+  margin-top: 4px;
+}
+
+.report-td-empty {
+  text-align: center;
+  padding: 40px !important;
+  color: #94A3B8;
+}

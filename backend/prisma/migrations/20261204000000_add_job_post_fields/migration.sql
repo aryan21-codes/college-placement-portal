@@ -1,0 +1,23 @@
+-- Additive, backward-compatible columns for rich job posts on PlacementDrive
+ALTER TABLE "PlacementDrive"
+  ADD COLUMN IF NOT EXISTS "jobFunction" TEXT,
+  ADD COLUMN IF NOT EXISTS "tenthPercentage" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "twelfthPercentage" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "allowedBacklogs" INTEGER,
+  ADD COLUMN IF NOT EXISTS "eligibleBatch" TEXT,
+  ADD COLUMN IF NOT EXISTS "applicableCourses" JSONB,
+  ADD COLUMN IF NOT EXISTS "applicationStartDate" TIMESTAMP(3),
+  ADD COLUMN IF NOT EXISTS "workMode" TEXT,
+  ADD COLUMN IF NOT EXISTS "joiningPeriod" TEXT,
+  ADD COLUMN IF NOT EXISTS "bondAgreement" TEXT,
+  ADD COLUMN IF NOT EXISTS "companyProfile" TEXT,
+  ADD COLUMN IF NOT EXISTS "roleDescription" TEXT,
+  ADD COLUMN IF NOT EXISTS "requiredSkills" JSONB,
+  ADD COLUMN IF NOT EXISTS "perksAndBenefits" TEXT,
+  ADD COLUMN IF NOT EXISTS "screeningQuestions" JSONB,
+  ADD COLUMN IF NOT EXISTS "placementTier" TEXT,
+  ADD COLUMN IF NOT EXISTS "industryDomain" TEXT,
+  ADD COLUMN IF NOT EXISTS "offerPolicy" TEXT,
+  ADD COLUMN IF NOT EXISTS "withdrawalPolicy" TEXT,
+  ADD COLUMN IF NOT EXISTS "extractionMeta" JSONB,
+  ADD COLUMN IF NOT EXISTS "createdById" TEXT;
