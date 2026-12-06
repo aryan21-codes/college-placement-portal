@@ -5,14 +5,27 @@ const ApiError = require("../../utils/ApiError");
  * List all available placement drives with company details and application status for students.
  */
 async function listAvailableDrives(actor, prisma = defaultPrisma) {
-  const drives = await prisma.placementDrive.findMany({
-    include: {
-      company: true
-    },
-    orderBy: {
-      deadline: "asc"
-    }
-  });
+    const whereClause = {
+      status: { not: "Draft" }
+    };
+    const drives = await prisma.placementDrive.findMany({
+      where: whereClause,
+      include: {
+        company: true,
+        attachments: {
+          select: {
+            id: true,
+            fileName: true,
+            fileType: true,
+            fileSize: true,
+            uploadedAt: true
+          }
+        }
+      },
+      orderBy: {
+        deadline: "asc"
+      }
+    });
 
   const studentId = actor?.studentId || actor?.student?.id;
   if (!studentId) {
@@ -60,8 +73,12 @@ async function applyToDrive(actor, driveId, prisma = defaultPrisma) {
     throw ApiError.notFound("Placement drive not found", "DRIVE_NOT_FOUND");
   }
 
+  if (drive.status && drive.status.toLowerCase() === "draft") {
+    throw ApiError.badRequest("This job post is still a draft and not open for applications", null, "DRIVE_NOT_OPEN");
+  }
+
   const now = new Date();
-  if (now > drive.deadline) {
+  if (drive.deadline && now > drive.deadline) {
     throw ApiError.badRequest("Application deadline has passed", null, "DEADLINE_PASSED");
   }
 

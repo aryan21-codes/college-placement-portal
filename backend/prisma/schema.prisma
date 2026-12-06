@@ -67,6 +67,7 @@ enum ProfileField {
   COLLEGE
   PHONE_NUMBER
   PRIMARY_EMAIL
+  PERSONAL_EMAIL
   PROFILE_PHOTO
 }
 
@@ -210,6 +211,8 @@ model Student {
   profileImageUrl String?
 
   phoneNumber   String?
+  personalEmail String? @unique
+  supersetId    String?
 
   admissionYear   Int?
   currentSemester Int?

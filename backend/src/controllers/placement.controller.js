@@ -281,8 +281,13 @@ exports.getCycleStudents = async (req, res) => {
       return res.status(404).json({ message: "Placement cycle not found" });
     }
 
+    const whereClause = { cycleId: cycle.id };
+    if (req.user?.role === "FPC") {
+      whereClause.student = { collegeId: req.user.collegeId };
+    }
+
     const enrollments = await prisma.studentPlacementCycle.findMany({
-      where: { cycleId: cycle.id },
+      where: whereClause,
       include: {
         student: {
           include: {
@@ -412,6 +417,90 @@ exports.getCycleStudents = async (req, res) => {
 };
 
 // 6. Get single placement drive details (Image 3 and Image 1)
+function normalizeTextToken(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function isStudentEligibleForDrive(student, drive) {
+  if (!student || !drive) return false;
+
+  if (typeof drive.minCGPA === "number" && drive.minCGPA > 0) {
+    if (student.cgpa === null || student.cgpa === undefined || student.cgpa < drive.minCGPA) {
+      return false;
+    }
+  }
+
+  if (typeof drive.tenthPercentage === "number" && drive.tenthPercentage > 0) {
+    if (
+      student.tenthPercentage === null ||
+      student.tenthPercentage === undefined ||
+      student.tenthPercentage < drive.tenthPercentage
+    ) {
+      return false;
+    }
+  }
+
+  if (typeof drive.twelfthPercentage === "number" && drive.twelfthPercentage > 0) {
+    if (
+      student.twelfthPercentage === null ||
+      student.twelfthPercentage === undefined ||
+      student.twelfthPercentage < drive.twelfthPercentage
+    ) {
+      return false;
+    }
+  }
+
+  if (drive.allowedBacklogs !== null && drive.allowedBacklogs !== undefined) {
+    if (drive.allowedBacklogs === 0 && student.hasBacklogs === true) {
+      return false;
+    }
+  }
+
+  if (drive.eligibleBatch && String(drive.eligibleBatch).trim()) {
+    const rawBatch = String(drive.eligibleBatch).trim();
+    const yearMatches = rawBatch.match(/\b(19|20)\d{2}\b/g);
+    const allowedBatches = yearMatches && yearMatches.length > 0
+      ? yearMatches
+      : rawBatch.split(/[,/|\s]+/).map((t) => t.trim()).filter(Boolean);
+
+    if (allowedBatches.length > 0) {
+      if (student.batch === null || student.batch === undefined) {
+        return false;
+      }
+      if (!allowedBatches.includes(String(student.batch))) {
+        return false;
+      }
+    }
+  }
+
+  if (Array.isArray(drive.applicableCourses) && drive.applicableCourses.length > 0) {
+    const courseTokens = drive.applicableCourses.map(normalizeTextToken).filter(Boolean);
+    if (courseTokens.length > 0) {
+      const studentTokens = [
+        student.branch,
+        student.department,
+        student.course,
+        student.program
+      ]
+        .map(normalizeTextToken)
+        .filter(Boolean);
+
+      if (studentTokens.length === 0) {
+        return false;
+      }
+
+      const matchesCourse = courseTokens.some((ct) =>
+        studentTokens.some((st) => st === ct || st.includes(ct) || ct.includes(st))
+      );
+      if (!matchesCourse) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 exports.getPlacementDriveById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -515,14 +604,85 @@ exports.getPlacementDriveById = async (req, res) => {
       attachments: drive.attachments || [],
       company: drive.company,
       cycle: drive.cycle,
-      applicationStats: {
-        totalApplied: drive.applications.length,
-        totalEligible: drive.applications.length > 0 ? drive.applications.length : 0,
-        selectedCount: drive.offers.length || drive.applications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length,
-        inReviewCount: drive.applications.filter((a) => a.status === "IN_REVIEW").length,
-        shortlistedCount: drive.applications.filter((a) => a.status === "SHORTLISTED").length,
-        rejectedCount: drive.applications.filter((a) => a.status === "REJECTED").length
-      },
+      ...(await (async () => {
+        const isCoordinator = req.user?.role === "FPC" || req.user?.role === "ADMIN";
+        const isFpc = req.user?.role === "FPC";
+
+        const scopedApplications = isFpc
+          ? drive.applications.filter((a) => a.student?.collegeId === req.user.collegeId)
+          : drive.applications;
+
+        const appliedStudentIds = new Set(scopedApplications.map((a) => a.studentId));
+
+        let eligibleStudents = [];
+        if (isCoordinator) {
+          const studentWhere = isFpc ? { collegeId: req.user.collegeId } : {};
+          const scopedStudents = await prisma.student.findMany({
+            where: studentWhere,
+            select: {
+              id: true,
+              usn: true,
+              name: true,
+              branch: true,
+              department: true,
+              batch: true,
+              cgpa: true,
+              course: true,
+              program: true,
+              tenthPercentage: true,
+              twelfthPercentage: true,
+              hasBacklogs: true,
+              collegeId: true
+            },
+            orderBy: { usn: "asc" }
+          });
+          eligibleStudents = scopedStudents.filter((s) => isStudentEligibleForDrive(s, drive));
+        }
+
+        const applicants = isCoordinator
+          ? scopedApplications.map((a) => ({
+              applicationId: a.id,
+              studentId: a.studentId,
+              name: a.student?.name || "-",
+              usn: a.student?.usn || "-",
+              branch: a.student?.branch || a.student?.department || "-",
+              batch: a.student?.batch ?? "-",
+              cgpa: a.student?.cgpa ?? "-",
+              status: a.status,
+              appliedAt: a.appliedAt
+            }))
+          : undefined;
+
+        const notAppliedStudents = isCoordinator
+          ? eligibleStudents
+              .filter((s) => !appliedStudentIds.has(s.id))
+              .map((s) => ({
+                studentId: s.id,
+                name: s.name,
+                usn: s.usn,
+                branch: s.branch || s.department || "-",
+                batch: s.batch ?? "-",
+                cgpa: s.cgpa ?? "-"
+              }))
+          : undefined;
+
+        const selectedCount = isFpc
+          ? scopedApplications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length
+          : drive.offers.length || scopedApplications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length;
+
+        return {
+          ...(isCoordinator ? { applicants, notAppliedStudents } : {}),
+          applicationStats: {
+            totalApplied: scopedApplications.length,
+            totalNotApplied: isCoordinator ? notAppliedStudents.length : 0,
+            totalEligible: isCoordinator ? eligibleStudents.length : scopedApplications.length,
+            selectedCount,
+            inReviewCount: scopedApplications.filter((a) => a.status === "IN_REVIEW").length,
+            shortlistedCount: scopedApplications.filter((a) => a.status === "SHORTLISTED").length,
+            rejectedCount: scopedApplications.filter((a) => a.status === "REJECTED").length
+          }
+        };
+      })()),
       activity: [
         { text: "In Process", timestamp: "14 days ago" },
         { text: "Applications Published", timestamp: "14 days ago" }

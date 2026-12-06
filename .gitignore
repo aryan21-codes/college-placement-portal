@@ -51,3 +51,4 @@ tmp/
 # Uploaded files
 backend/uploads/
 uploads/
+backend/.env.placement-source

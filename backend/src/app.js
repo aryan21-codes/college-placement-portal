@@ -103,20 +103,12 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
   // Main API routes
   app.use("/api", apiRouter);
 
-  // Integrated frontend serving (when built dist directories exist)
+  // Integrated single-frontend serving (placement-frontend/dist at /)
   const placementDistDir = path.resolve(__dirname, "../../placement-frontend/dist");
   if (fs.existsSync(placementDistDir)) {
-    app.use("/placement", express.static(placementDistDir));
-    app.get(/^\/placement(?:\/.*)?$/, (_req, res) => {
+    app.use(express.static(placementDistDir));
+    app.get(/^(?!\/(?:api|uploads|health)(?:\/|$)).*/, (_req, res) => {
       res.sendFile(path.join(placementDistDir, "index.html"));
-    });
-  }
-
-  const clientDistDir = path.resolve(__dirname, "../../Client/dist");
-  if (fs.existsSync(clientDistDir)) {
-    app.use(express.static(clientDistDir));
-    app.get(/^(?!\/(?:api|uploads|health|placement)(?:\/|$)).*/, (_req, res) => {
-      res.sendFile(path.join(clientDistDir, "index.html"));
     });
   }
 

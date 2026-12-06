@@ -6,14 +6,22 @@ import {
   BarChart3,
   ChevronDown,
   CircleHelp,
-  GraduationCap,
+  LogOut,
   Sparkles,
 } from 'lucide-react';
 import './Sidebar.css';
 
-const STUDENT_PORTAL_URL = import.meta.env.VITE_STUDENT_URL || '/';
+function getInitials(user) {
+  const name = user?.name || user?.email || 'VM';
+  const parts = String(name).trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return String(name).slice(0, 2).toUpperCase();
+}
 
-function Sidebar() {
+function Sidebar({ user, onLogout }) {
+  const avatarInitials = getInitials(user);
   return (
     <div className="sidebar-shell">
       {/* Narrow icon rail matching Image 6 */}
@@ -38,14 +46,6 @@ function Sidebar() {
           <Users size={19} />
         </NavLink>
 
-        <a
-          href={STUDENT_PORTAL_URL}
-          className="rail-icon"
-          title="Student Portal"
-        >
-          <GraduationCap size={19} />
-        </a>
-
         <div className="rail-icon" title="Notices">
           <Bell size={19} />
         </div>
@@ -56,8 +56,10 @@ function Sidebar() {
           <CircleHelp size={19} />
         </div>
 
-        {/* Teal avatar with VM as in Image 6 */}
-        <div className="rail-avatar">VM</div>
+        {/* User avatar */}
+        <div className="rail-avatar" title={user?.email || 'Placement Portal'}>
+          {avatarInitials}
+        </div>
       </div>
 
       {/* Main navigation sidebar */}
@@ -103,10 +105,22 @@ function Sidebar() {
         </div>
 
         <div className="sidebar-bottom">
-          <NavLink to="/placement-statistics" className="classic-app-link">
-            <span>‹</span>
-            Back to the classic app
-          </NavLink>
+          {onLogout ? (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="classic-app-link"
+              style={{ background: 'none', border: 'none', width: '100%', textAlign: 'left' }}
+            >
+              <LogOut size={15} />
+              <span>Sign Out</span>
+            </button>
+          ) : (
+            <NavLink to="/placement-statistics" className="classic-app-link">
+              <span>‹</span>
+              Back to the classic app
+            </NavLink>
+          )}
         </div>
       </aside>
     </div>

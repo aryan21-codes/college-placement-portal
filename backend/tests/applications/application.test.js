@@ -342,4 +342,63 @@ describe("Stage 3: Placement Drive & Application APIs (/api/applications)", () =
       assert.equal(res.status, 403);
     });
   });
+
+  describe("Draft drive filtering & null deadline handling", () => {
+    it("excludes Draft drives when listing available drives via GET /api/applications/drives", async () => {
+      const token = mockAuth("STUDENT");
+      let observedWhere = null;
+
+      stubMethod(prisma.placementDrive, "findMany", async ({ where }) => {
+        observedWhere = where;
+        return [sampleDrive];
+      });
+
+      const res = await request(app)
+        .get("/api/applications/drives")
+        .set("Authorization", `Bearer ${token}`);
+
+      assert.equal(res.status, 200);
+      assert.deepEqual(observedWhere.status, { not: "Draft" });
+      assert.equal(res.body.data.length, 1);
+    });
+
+    it("rejects applying to a Draft drive with 400 DRIVE_NOT_OPEN", async () => {
+      const token = mockAuth("STUDENT");
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({
+        ...sampleDrive,
+        status: "Draft"
+      }));
+
+      const res = await request(app)
+        .post("/api/applications")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ driveId: DRIVE_ID });
+
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error.code, "DRIVE_NOT_OPEN");
+    });
+
+    it("allows applying when drive deadline is null and status is Published", async () => {
+      const token = mockAuth("STUDENT");
+      const openDriveNoDeadline = { ...sampleDrive, status: "Published", deadline: null };
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => openDriveNoDeadline);
+      stubMethod(prisma.student, "findUnique", async () => ({ id: STUDENT_ID, cgpa: 8.5 }));
+      stubMethod(prisma.application, "findUnique", async () => null);
+      stubMethod(prisma.application, "create", async ({ data }) => ({
+        id: APP_ID,
+        ...data,
+        drive: openDriveNoDeadline
+      }));
+
+      const res = await request(app)
+        .post("/api/applications")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ driveId: DRIVE_ID });
+
+      assert.equal(res.status, 201);
+      assert.equal(res.body.success, true);
+    });
+  });
 });

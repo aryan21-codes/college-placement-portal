@@ -136,7 +136,13 @@ function createInMemoryOtpPrisma(overrides = {}) {
     findFirst: async ({ where, orderBy } = {}) => {
       let matched = applyFilter(state.challenges, where);
       if (orderBy?.createdAt === "desc") {
-        matched = matched.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        matched = matched
+          .map((item, idx) => ({ item, idx }))
+          .sort((a, b) => {
+            const timeDiff = new Date(b.item.createdAt) - new Date(a.item.createdAt);
+            return timeDiff !== 0 ? timeDiff : b.idx - a.idx;
+          })
+          .map(({ item }) => item);
       }
       return matched[0] ? { ...matched[0] } : null;
     },
@@ -788,6 +794,7 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
 
     // 3. After cooldown elapses, resend supersedes challenge #1 & allows #2; #3 exceeds otpMaxResends=2
     db.state.challenges[0].lastSentAt = new Date(Date.now() - 65000);
+    db.state.challenges[0].createdAt = new Date(Date.now() - 65000);
     const issued2 = await service.issueContactOtp(actor, "PHONE_NUMBER", { ipAddress: "10.0.0.1" });
     assert.notEqual(issued2.challengeId, issued1.challengeId);
     assert.equal(db.state.challenges[0].status, "SUPERSEDED");
@@ -1201,6 +1208,7 @@ describe("Phase 2: Contact OTP & Notification Delivery Unit Tests", () => {
     });
 
     db.state.challenges[0].lastSentAt = new Date(Date.now() - 65000);
+    db.state.challenges[0].createdAt = new Date(Date.now() - 65000);
 
     await assert.rejects(
       () => failingHttpService.issueContactOtp(actor, "PHONE_NUMBER"),

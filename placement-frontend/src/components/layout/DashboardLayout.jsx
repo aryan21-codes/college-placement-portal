@@ -22,7 +22,7 @@ const pageDetails = {
   },
 };
 
-function DashboardLayout() {
+function DashboardLayout({ user, onLogout }) {
   const location = useLocation();
 
   // Placement portal screens have their own headers matching the screenshots
@@ -37,7 +37,7 @@ function DashboardLayout() {
 
   return (
     <div className="app-layout">
-      <Sidebar />
+      <Sidebar user={user} onLogout={onLogout} />
 
       <div className="main-area">
         {!isPlacementFlow && (

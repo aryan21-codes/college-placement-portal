@@ -48,6 +48,62 @@ function JobProfileDetails() {
   const [error, setError] = useState('');
   const [activeSection, setActiveSection] = useState('Summary');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [applicantsModalOpen, setApplicantsModalOpen] = useState(false);
+  const [applicantsTab, setApplicantsTab] = useState('applied');
+
+  const applicants = profile?.applicants || [];
+  const notAppliedStudents = profile?.notAppliedStudents || [];
+  const stats = profile?.applicationStats || {};
+
+  const handleDownloadApplicantsCsv = () => {
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const headers = [
+      'Application State',
+      'Name',
+      'USN',
+      'Branch',
+      'Batch',
+      'CGPA',
+      'Status',
+      'Applied Date',
+    ];
+    const rows = [
+      ...applicants.map((a) => [
+        'Applied',
+        a.name || '',
+        a.usn || '',
+        a.branch || '',
+        a.batch ?? '',
+        a.cgpa ?? '',
+        a.status || 'APPLIED',
+        a.appliedAt ? new Date(a.appliedAt).toISOString().split('T')[0] : '',
+      ]),
+      ...notAppliedStudents.map((s) => [
+        'Eligible - Not Applied',
+        s.name || '',
+        s.usn || '',
+        s.branch || '',
+        s.batch ?? '',
+        s.cgpa ?? '',
+        'NOT_APPLIED',
+        '',
+      ]),
+    ];
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeCompany = (profile?.company?.name || 'company').replace(/[^a-z0-9]+/gi, '_');
+    const safeTitle = (profile?.title || 'drive').replace(/[^a-z0-9]+/gi, '_');
+    link.href = url;
+    link.download = `${safeCompany}_${safeTitle}_applicants_report.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -752,7 +808,11 @@ function JobProfileDetails() {
 
           {/* Right Sidebar Widget (Image 3) */}
           <aside className="job-right-sidebar">
-            <button className="no-applicants-btn">
+            <button
+              type="button"
+              className="no-applicants-btn"
+              onClick={() => setApplicantsModalOpen(true)}
+            >
               {profile.applicationStats?.totalApplied > 0
                 ? `${profile.applicationStats.totalApplied} Applicants`
                 : 'No Applicants'}
@@ -791,6 +851,231 @@ function JobProfileDetails() {
           </aside>
         </div>
       </div>
+
+      {applicantsModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '20px',
+          }}
+          onClick={() => setApplicantsModalOpen(false)}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '10px',
+              width: '100%',
+              maxWidth: '900px',
+              maxHeight: '85vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15)',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '16px 20px',
+                borderBottom: '1px solid #e2e8f0',
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0, fontSize: '18px', color: '#0f172a' }}>
+                  Applicants & Eligibility Report
+                </h2>
+                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
+                  {profile.company?.name} — {profile.title}
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={handleDownloadApplicantsCsv}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '7px 12px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#0f172a',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Download size={14} />
+                  Download Report (CSV)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApplicantsModalOpen(false)}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    fontSize: '20px',
+                    lineHeight: 1,
+                    cursor: 'pointer',
+                    color: '#64748b',
+                    padding: '4px 8px',
+                  }}
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                gap: '12px',
+                padding: '12px 20px',
+                background: '#f8fafc',
+                borderBottom: '1px solid #e2e8f0',
+                fontSize: '13px',
+                color: '#334155',
+              }}
+            >
+              <span>
+                <strong>Applied:</strong> {stats.totalApplied ?? applicants.length}
+              </span>
+              <span>
+                <strong>Eligible (Not Applied):</strong>{' '}
+                {stats.totalNotApplied ?? notAppliedStudents.length}
+              </span>
+              <span>
+                <strong>Total Eligible:</strong> {stats.totalEligible ?? 0}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                gap: '8px',
+                padding: '10px 20px 0',
+                borderBottom: '1px solid #e2e8f0',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setApplicantsTab('applied')}
+                style={{
+                  padding: '8px 14px',
+                  border: 'none',
+                  borderBottom:
+                    applicantsTab === 'applied'
+                      ? '2px solid #0284c7'
+                      : '2px solid transparent',
+                  background: 'transparent',
+                  color: applicantsTab === 'applied' ? '#0284c7' : '#64748b',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                }}
+              >
+                Applied ({applicants.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setApplicantsTab('not_applied')}
+                style={{
+                  padding: '8px 14px',
+                  border: 'none',
+                  borderBottom:
+                    applicantsTab === 'not_applied'
+                      ? '2px solid #0284c7'
+                      : '2px solid transparent',
+                  background: 'transparent',
+                  color: applicantsTab === 'not_applied' ? '#0284c7' : '#64748b',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                }}
+              >
+                Eligible (Not Applied) ({notAppliedStudents.length})
+              </button>
+            </div>
+
+            <div style={{ padding: '16px 20px', overflowY: 'auto', flex: 1 }}>
+              {applicantsTab === 'applied' ? (
+                applicants.length === 0 ? (
+                  <p style={{ color: '#64748b', fontSize: '14px', margin: 0 }}>
+                    No students have applied to this drive yet.
+                  </p>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                    <thead>
+                      <tr style={{ textAlign: 'left', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
+                        <th style={{ padding: '8px' }}>Name</th>
+                        <th style={{ padding: '8px' }}>USN</th>
+                        <th style={{ padding: '8px' }}>Branch</th>
+                        <th style={{ padding: '8px' }}>Batch</th>
+                        <th style={{ padding: '8px' }}>CGPA</th>
+                        <th style={{ padding: '8px' }}>Status</th>
+                        <th style={{ padding: '8px' }}>Applied Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {applicants.map((a) => (
+                        <tr key={a.applicationId || a.studentId} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '8px', fontWeight: 500, color: '#0f172a' }}>{a.name}</td>
+                          <td style={{ padding: '8px' }}>{a.usn || '-'}</td>
+                          <td style={{ padding: '8px' }}>{a.branch || '-'}</td>
+                          <td style={{ padding: '8px' }}>{a.batch ?? '-'}</td>
+                          <td style={{ padding: '8px' }}>{a.cgpa ?? '-'}</td>
+                          <td style={{ padding: '8px' }}>{a.status || 'APPLIED'}</td>
+                          <td style={{ padding: '8px' }}>
+                            {a.appliedAt ? new Date(a.appliedAt).toLocaleDateString() : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              ) : notAppliedStudents.length === 0 ? (
+                <p style={{ color: '#64748b', fontSize: '14px', margin: 0 }}>
+                  No eligible non-applicant students found.
+                </p>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
+                      <th style={{ padding: '8px' }}>Name</th>
+                      <th style={{ padding: '8px' }}>USN</th>
+                      <th style={{ padding: '8px' }}>Branch</th>
+                      <th style={{ padding: '8px' }}>Batch</th>
+                      <th style={{ padding: '8px' }}>CGPA</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {notAppliedStudents.map((s) => (
+                      <tr key={s.studentId} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '8px', fontWeight: 500, color: '#0f172a' }}>{s.name}</td>
+                        <td style={{ padding: '8px' }}>{s.usn || '-'}</td>
+                        <td style={{ padding: '8px' }}>{s.branch || '-'}</td>
+                        <td style={{ padding: '8px' }}>{s.batch ?? '-'}</td>
+                        <td style={{ padding: '8px' }}>{s.cgpa ?? '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <HelpWidget />
     </div>

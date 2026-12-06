@@ -1,20 +1,22 @@
 const express = require("express");
 const router = express.Router();
 
+const authenticate = require("../middleware/auth.middleware");
+const { requireRoles } = require("../middleware/role.middleware");
 const { uploadPdfSingle } = require("../middleware/upload.middleware");
 const {
   extractJobFromPdf,
   createJobPost
 } = require("../controllers/job.controller");
 
-// TODO: Add Student Details team authentication and ADMIN role guard during integration.
+router.use(authenticate, requireRoles("FPC", "ADMIN"));
+
 router.post(
   "/extract-pdf",
   uploadPdfSingle("file", { required: true }),
   extractJobFromPdf
 );
 
-// TODO: Add Student Details team authentication and ADMIN role guard during integration.
 router.post(
   "/",
   uploadPdfSingle("file", { required: false }),
