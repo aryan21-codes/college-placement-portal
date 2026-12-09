@@ -5,8 +5,18 @@ const prisma = require("./config/prisma");
 const app = require("./app");
 
 function ensureUploadDirectories() {
-  for (const subdir of ["documents", "change-requests", "profile-photos"]) {
-    fs.mkdirSync(path.join(env.uploadDir, subdir), { recursive: true });
+  try {
+    for (const subdir of ["documents", "change-requests", "profile-photos"]) {
+      fs.mkdirSync(path.join(env.uploadDir, subdir), { recursive: true });
+    }
+  } catch (error) {
+    if (error && (error.code === "EACCES" || error.code === "EROFS")) {
+      throw new Error(
+        `Upload directory "${env.uploadDir}" is not writable (${error.code}). ` +
+          `Mount a writable persistent disk at "${env.uploadDir}", or unset UPLOAD_DIR / set it to "./uploads" if running without a persistent disk.`
+      );
+    }
+    throw error;
   }
 }
 
