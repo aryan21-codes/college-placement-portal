@@ -20,15 +20,41 @@ function createApp({ trustProxy = env.trustProxy } = {}) {
   app.disable("x-powered-by");
   app.set("trust proxy", trustProxy);
 
-  // CORS configuration
-  const allowedOrigins =
-    env.corsOrigin === "*"
+  // CORS configuration (supports "*", comma-separated origins, and wildcard subdomains like https://*.vercel.app)
+  const rawCorsOrigin = String(env.corsOrigin || "*").trim();
+  const originRules =
+    rawCorsOrigin === "*"
+      ? []
+      : rawCorsOrigin
+          .split(",")
+          .map((item) => item.trim().replace(/\/+$/, ""))
+          .filter(Boolean);
+
+  const corsOriginOption =
+    rawCorsOrigin === "*"
       ? true
-      : env.corsOrigin.split(",").map((item) => item.trim());
+      : (requestOrigin, callback) => {
+          // Allow non-browser / same-origin requests without an Origin header (e.g. Render health checks, curl)
+          if (!requestOrigin) {
+            return callback(null, true);
+          }
+          const normalized = requestOrigin.replace(/\/+$/, "");
+          const isAllowed = originRules.some((rule) => {
+            if (rule === normalized) return true;
+            if (rule.includes("*")) {
+              const escaped = rule
+                .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+                .replace(/\*/g, "[^/]+");
+              return new RegExp(`^${escaped}$`).test(normalized);
+            }
+            return false;
+          });
+          return callback(null, isAllowed);
+        };
 
   app.use(
     cors({
-      origin: allowedOrigins,
+      origin: corsOriginOption,
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", "ngrok-skip-browser-warning"],

@@ -1,7 +1,9 @@
-const API_BASE_URL = (
+export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.DEV ? 'http://localhost:5001/api' : '/api')
 ).replace(/\/+$/, '');
+
+export const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api$/, '');
 
 async function apiRequest(endpoint, options = {}) {
   const headers = new Headers(options.headers || {});

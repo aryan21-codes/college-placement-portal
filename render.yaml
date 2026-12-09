@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: college-placement-portal-backend
+    runtime: node
+    rootDir: backend
+    plan: starter
+    buildCommand: npm ci && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: uploads
+      mountPath: /var/data/uploads
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: IDENTITY_VERIFICATION_PROVIDER
+        value: DISABLED
+      - key: EMAIL_PROVIDER
+        value: DISABLED
+      - key: SMS_PROVIDER
+        value: DISABLED
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OTP_HASH_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false

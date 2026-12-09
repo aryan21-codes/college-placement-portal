@@ -12,7 +12,7 @@ import {
   Calendar,
   Download,
 } from 'lucide-react';
-import { getCompanies, getPlacementDriveById } from '../services/api';
+import { API_BASE_URL, BACKEND_ORIGIN, getCompanies, getPlacementDriveById } from '../services/api';
 import HelpWidget from '../components/common/HelpWidget';
 import './JobProfileDetails.css';
 
@@ -699,7 +699,7 @@ function JobProfileDetails() {
                         </span>
                       </div>
                       <a
-                        href={`http://localhost:5001/api/placements/attachments/${doc.id}/download`}
+                        href={`${API_BASE_URL}/placements/attachments/${doc.id}/download`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="doc-download-action"
@@ -718,7 +718,7 @@ function JobProfileDetails() {
                         <span>291.4 KB • Stored in PostgreSQL (BYTEA) • Updated today</span>
                       </div>
                       <a
-                        href="http://localhost:5001/uploads/documents/NovaTech_Solutions_Campus_Recruitment_2026-27.pdf"
+                        href={`${BACKEND_ORIGIN}/uploads/documents/NovaTech_Solutions_Campus_Recruitment_2026-27.pdf`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="doc-download-action"
