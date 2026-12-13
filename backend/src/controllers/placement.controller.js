@@ -44,6 +44,7 @@ async function findCycle(identifier) {
         { slug: { contains: identifier } }
       ]
     },
+    orderBy: { isCurrent: "desc" },
     include: {
       drives: {
         include: {
@@ -300,16 +301,21 @@ exports.getCycleStudents = async (req, res) => {
       whereClause.student = { collegeId: req.user.collegeId };
     }
 
-    const enrollments = await prisma.studentPlacementCycle.findMany({
+    const driveCycleFilter = cycle.isCurrent
+      ? { OR: [{ cycleId: cycle.id }, { cycleId: null }] }
+      : { cycleId: cycle.id };
+
+    let enrollments = await prisma.studentPlacementCycle.findMany({
       where: whereClause,
       include: {
         student: {
           include: {
+            user: {
+              select: { email: true }
+            },
             offers: {
               where: {
-                drive: {
-                  cycleId: cycle.id
-                }
+                drive: driveCycleFilter
               },
               include: {
                 drive: {
@@ -321,9 +327,7 @@ exports.getCycleStudents = async (req, res) => {
             },
             applications: {
               where: {
-                drive: {
-                  cycleId: cycle.id
-                }
+                drive: driveCycleFilter
               },
               include: {
                 drive: {
@@ -342,6 +346,46 @@ exports.getCycleStudents = async (req, res) => {
         }
       }
     });
+
+    // Fallback: if no explicit StudentPlacementCycle enrollments exist for the active cycle,
+    // list college-scoped students directly so /placement-report is populated.
+    if (enrollments.length === 0 && cycle.isCurrent && typeof prisma.student?.findMany === "function") {
+      const studentWhere = req.user?.role === "FPC" ? { collegeId: req.user.collegeId } : {};
+      const fallbackStudents = await prisma.student.findMany({
+        where: studentWhere,
+        include: {
+          user: {
+            select: { email: true }
+          },
+          offers: {
+            where: {
+              drive: driveCycleFilter
+            },
+            include: {
+              drive: {
+                include: {
+                  company: true
+                }
+              }
+            }
+          },
+          applications: {
+            where: {
+              drive: driveCycleFilter
+            },
+            include: {
+              drive: {
+                include: {
+                  company: true
+                }
+              }
+            }
+          }
+        },
+        orderBy: { usn: "asc" }
+      });
+      enrollments = fallbackStudents.map((student) => ({ student }));
+    }
 
     let records = enrollments.map((e) => {
       const student = e.student;
