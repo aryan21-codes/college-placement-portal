@@ -1213,3 +1213,124 @@
   color: #1E293B;
   cursor: pointer;
 }
+
+/* Sticky Header, Scrollable Anchor Sections, Tooltips & Inline Editing */
+.job-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #ffffff;
+  padding-top: 4px;
+}
+
+.job-vertical-menu {
+  position: sticky;
+  top: 155px;
+}
+
+.job-right-sidebar {
+  position: sticky;
+  top: 155px;
+}
+
+.job-scrollable-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.anchor-section {
+  scroll-margin-top: 165px;
+}
+
+.company-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.has-tooltip {
+  position: relative;
+}
+
+.collab-tooltip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0F172A;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.has-tooltip:hover .collab-tooltip {
+  display: block;
+}
+
+.section-header-with-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.section-header-with-action h3 {
+  margin: 0;
+}
+
+.inline-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid #CBD5E1;
+  border-radius: 5px;
+  background: #F8FAFC;
+  color: #0077D7;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inline-edit-btn:hover {
+  background: #EFF6FF;
+}
+
+.question-right-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon-remove-btn {
+  background: transparent;
+  border: none;
+  color: #94A3B8;
+  cursor: pointer;
+  padding: 3px;
+}
+
+.icon-remove-btn:hover {
+  color: #DC2626;
+}
+
+.stage-edit-row {
+  padding: 10px 0;
+  border-bottom: 1px solid #E2E8F0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-edit-row:last-of-type {
+  border-bottom: none;
+}

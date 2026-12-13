@@ -151,3 +151,21 @@ export const getStudentPlacementDetail = (studentId) =>
 
 export const getCoordinatorStudentProfile = (studentId) =>
   apiRequest(`/students/${studentId}`);
+
+export const updateDriveProfile = (driveId, payload) =>
+  apiRequest(`/placements/drives/${driveId}/profile`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+
+export const updateDriveQuestions = (driveId, screeningQuestions) =>
+  apiRequest(`/placements/drives/${driveId}/questions`, {
+    method: 'PATCH',
+    body: JSON.stringify({ screeningQuestions }),
+  });
+
+export const updateDriveStages = (driveId, stages) =>
+  apiRequest(`/placements/drives/${driveId}/stages`, {
+    method: 'PATCH',
+    body: JSON.stringify({ stages }),
+  });

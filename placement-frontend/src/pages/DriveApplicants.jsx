@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, Download, Search, CheckSquare, UserX } from 'lucide-react';
+import { ChevronLeft, Download, Search, CheckSquare, UserX, ChevronDown } from 'lucide-react';
 import {
   getPlacementDriveById,
   bulkUpdateDriveApplications,
@@ -30,12 +30,16 @@ function DriveApplicants() {
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [genderFilter, setGenderFilter] = useState('All');
   const [placementFilter, setPlacementFilter] = useState('All');
+  const [blockedFilter, setBlockedFilter] = useState('All');
+  const [minTrainingAttendance, setMinTrainingAttendance] = useState('');
+  const [minClassroomAttendance, setMinClassroomAttendance] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [stageFilter, setStageFilter] = useState(initialStage);
   const [sortBy, setSortBy] = useState('default');
 
-  // Bulk selection
+  // Bulk selection & Actions dropdown
   const [selectedAppIds, setSelectedAppIds] = useState(new Set());
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const loadDrive = useCallback(() => {
@@ -75,6 +79,8 @@ function DriveApplicants() {
       const cgpaThreshold = minCgpa !== '' ? Number(minCgpa) : null;
       const tenthThreshold = minTenth !== '' ? Number(minTenth) : null;
       const twelfthThreshold = minTwelfth !== '' ? Number(minTwelfth) : null;
+      const trainingThreshold = minTrainingAttendance !== '' ? Number(minTrainingAttendance) : null;
+      const classroomThreshold = minClassroomAttendance !== '' ? Number(minClassroomAttendance) : null;
 
       let result = rows.filter((row) => {
         if (q) {
@@ -89,6 +95,8 @@ function DriveApplicants() {
         if (genderFilter !== 'All' && row.gender !== genderFilter) return false;
         if (placementFilter === 'Placed' && !row.isPlaced) return false;
         if (placementFilter === 'Not Placed' && row.isPlaced) return false;
+        if (blockedFilter === 'Blocked' && !row.isBlocked) return false;
+        if (blockedFilter === 'Active' && row.isBlocked) return false;
 
         if (cgpaThreshold !== null && !Number.isNaN(cgpaThreshold)) {
           if (typeof row.cgpa !== 'number' || row.cgpa < cgpaThreshold) return false;
@@ -98,6 +106,12 @@ function DriveApplicants() {
         }
         if (twelfthThreshold !== null && !Number.isNaN(twelfthThreshold)) {
           if (typeof row.twelfthPercentage !== 'number' || row.twelfthPercentage < twelfthThreshold) return false;
+        }
+        if (trainingThreshold !== null && !Number.isNaN(trainingThreshold)) {
+          if (typeof row.trainingAttendance !== 'number' || row.trainingAttendance < trainingThreshold) return false;
+        }
+        if (classroomThreshold !== null && !Number.isNaN(classroomThreshold)) {
+          if (typeof row.classroomAttendance !== 'number' || row.classroomAttendance < classroomThreshold) return false;
         }
 
         if (isAppliedList) {
@@ -126,9 +140,12 @@ function DriveApplicants() {
       categoryFilter,
       genderFilter,
       placementFilter,
+      blockedFilter,
       minCgpa,
       minTenth,
       minTwelfth,
+      minTrainingAttendance,
+      minClassroomAttendance,
       statusFilter,
       stageFilter,
       sortBy,
@@ -239,13 +256,42 @@ function DriveApplicants() {
     setMinCgpa('');
     setMinTenth('');
     setMinTwelfth('');
+    setMinTrainingAttendance('');
+    setMinClassroomAttendance('');
     setBatchFilter('All');
     setCategoryFilter('All');
     setGenderFilter('All');
     setPlacementFilter('All');
+    setBlockedFilter('All');
     setStatusFilter('All');
     setStageFilter('');
     setSortBy('default');
+  }
+
+  async function handleBulkMarkAbsent() {
+    if (selectedAppIds.size === 0 || busy) return;
+    const reason = window.prompt('Enter absence reason for selected applicants:', 'Absent for drive stage');
+    if (reason === null) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const selectedRows = applicants.filter((a) => selectedAppIds.has(a.applicationId));
+      for (const row of selectedRows) {
+        await recordDriveAbsence(driveId, {
+          studentId: row.studentId,
+          stage: stageFilter ? `Stage ${stageFilter}` : 'General',
+          status: 'ABSENT',
+          reason: reason.trim() || 'Absent',
+        });
+      }
+      setNotice(`Recorded absence for ${selectedRows.length} student(s).`);
+      setActionsMenuOpen(false);
+    } catch (err) {
+      setError(err.message || 'Failed to record absences.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (loading && !drive) {
@@ -271,6 +317,76 @@ function DriveApplicants() {
         </div>
 
         <div className="applicants-top-actions">
+          <div className="actions-dropdown-wrap">
+            <button
+              type="button"
+              className="applicants-btn-secondary"
+              onClick={() => setActionsMenuOpen((v) => !v)}
+            >
+              <span>Actions</span>
+              <ChevronDown size={14} />
+            </button>
+            {actionsMenuOpen && (
+              <div className="actions-dropdown-menu">
+                <button
+                  type="button"
+                  disabled={selectedAppIds.size === 0 || busy}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    handleBulkAction('SHORTLIST');
+                  }}
+                >
+                  Shortlist Selected ({selectedAppIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedAppIds.size === 0 || busy}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    handleBulkAction('PROMOTE_STAGE');
+                  }}
+                >
+                  Promote Stage ({selectedAppIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedAppIds.size === 0 || busy}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    handleBulkAction('SELECT');
+                  }}
+                >
+                  Select (Create Offer) ({selectedAppIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedAppIds.size === 0 || busy}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    handleBulkAction('REJECT');
+                  }}
+                >
+                  Reject Selected ({selectedAppIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedAppIds.size === 0 || busy}
+                  onClick={handleBulkMarkAbsent}
+                >
+                  Mark Absent ({selectedAppIds.size})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    handleExportCsv();
+                  }}
+                >
+                  Export Filtered CSV
+                </button>
+              </div>
+            )}
+          </div>
           <button type="button" className="applicants-btn-secondary" onClick={handleExportCsv}>
             <Download size={15} />
             <span>Export CSV</span>
@@ -381,6 +497,39 @@ function DriveApplicants() {
               <option value="All">All</option>
               <option value="Placed">Placed</option>
               <option value="Not Placed">Not Placed</option>
+            </select>
+          </label>
+
+          <label className="filter-field">
+            <span>Attendance in Training (%)</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              placeholder="e.g. 75"
+              value={minTrainingAttendance}
+              onChange={(e) => setMinTrainingAttendance(e.target.value)}
+            />
+          </label>
+
+          <label className="filter-field">
+            <span>Attendance in Classroom (%)</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              placeholder="e.g. 75"
+              value={minClassroomAttendance}
+              onChange={(e) => setMinClassroomAttendance(e.target.value)}
+            />
+          </label>
+
+          <label className="filter-field">
+            <span>Blocked Status</span>
+            <select value={blockedFilter} onChange={(e) => setBlockedFilter(e.target.value)}>
+              <option value="All">All</option>
+              <option value="Active">Active (Not Blocked)</option>
+              <option value="Blocked">Blocked</option>
             </select>
           </label>
         </aside>

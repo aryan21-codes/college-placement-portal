@@ -232,6 +232,8 @@ model Student {
   twelfthPassingYear   Int?
   isLateralEntry       Boolean? @default(false)
   hasBacklogs          Boolean? @default(false)
+  trainingAttendance   Float?
+  classroomAttendance  Float?
   collegeName          String?
   resumeFileName       String?
   resumeUrl            String?
@@ -645,6 +647,8 @@ model PlacementDrive {
   maxAttemptsBeforeOffer   Int?
   maxAttemptsAfterOffer    Int?
   allowWithdrawalInProcess Boolean                 @default(false)
+  jobProfileGroup          String?
+  flexibleShortlistingMode Boolean                 @default(false)
   dateOfVisit              String?
   collaborators            Json?
   stages                   Json?

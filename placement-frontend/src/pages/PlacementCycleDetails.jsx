@@ -11,6 +11,7 @@ import {
 import {
   getPlacementCycleById,
   getCycleDrives,
+  getCycleAbsences,
   downloadCycleAbsencesCsv,
 } from '../services/api';
 import CreateJobPostModal from '../components/jobs/CreateJobPostModal';
@@ -41,6 +42,10 @@ function PlacementCycleDetails() {
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [failedLogos, setFailedLogos] = useState(() => new Set());
+  const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
+  const [absenceRows, setAbsenceRows] = useState([]);
+  const [absenceLoading, setAbsenceLoading] = useState(false);
   const PAGE_SIZE = 15;
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [successNotice, setSuccessNotice] = useState(null);
@@ -125,6 +130,19 @@ function PlacementCycleDetails() {
     }
   }
 
+  async function handleOpenAbsenceModal() {
+    setAbsenceModalOpen(true);
+    setAbsenceLoading(true);
+    try {
+      const res = await getCycleAbsences(cycleId);
+      setAbsenceRows(res?.data?.absences || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load absence report.');
+    } finally {
+      setAbsenceLoading(false);
+    }
+  }
+
   function renderStatusBadge(status) {
     const s = (status || '').toLowerCase();
     if (s === 'draft') {
@@ -188,6 +206,15 @@ function PlacementCycleDetails() {
               <Link to={`/placement-cycle/${cycleId}/report?tab=not_placed`}>
                 List of Students Not Placed
               </Link>
+            </li>
+            <li>
+              <button
+                type="button"
+                className="cycle-download-link-btn"
+                onClick={handleOpenAbsenceModal}
+              >
+                View Absence Report
+              </button>
             </li>
             <li>
               <button
@@ -328,9 +355,20 @@ function PlacementCycleDetails() {
                     >
                       <td className="td-company">
                         <div className="company-cell">
-                          <span className="company-logo-pill">
-                            {drive.companyName?.slice(0, 2).toUpperCase()}
-                          </span>
+                          {drive.companyLogoUrl && !failedLogos.has(drive.id) ? (
+                            <img
+                              src={drive.companyLogoUrl}
+                              alt={drive.companyName}
+                              className="company-logo-img-sm"
+                              onError={() =>
+                                setFailedLogos((prev) => new Set(prev).add(drive.id))
+                              }
+                            />
+                          ) : (
+                            <span className="company-logo-pill">
+                              {drive.companyName?.slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
                           <span className="company-name">{drive.companyName}</span>
                         </div>
                       </td>
@@ -389,6 +427,71 @@ function PlacementCycleDetails() {
         cycleTitle={cycle?.title}
         onCreated={handleJobCreated}
       />
+
+      {absenceModalOpen && (
+        <div
+          className="absence-modal-backdrop"
+          onClick={() => setAbsenceModalOpen(false)}
+        >
+          <div className="absence-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="absence-modal-header">
+              <div>
+                <h3>Absence Report</h3>
+                <p>{cycle?.title || cycleId}</p>
+              </div>
+              <div className="absence-modal-actions">
+                <button
+                  type="button"
+                  className="absence-export-btn"
+                  onClick={handleDownloadAbsenceReport}
+                >
+                  Download CSV
+                </button>
+                <button
+                  type="button"
+                  className="absence-close-btn"
+                  onClick={() => setAbsenceModalOpen(false)}
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <div className="absence-modal-body">
+              {absenceLoading ? (
+                <p className="absence-muted">Loading absence records...</p>
+              ) : absenceRows.length === 0 ? (
+                <p className="absence-muted">No absences recorded for this placement cycle yet.</p>
+              ) : (
+                <table className="absence-table">
+                  <thead>
+                    <tr>
+                      <th>Student</th>
+                      <th>USN</th>
+                      <th>Company</th>
+                      <th>Drive</th>
+                      <th>Stage</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {absenceRows.map((row) => (
+                      <tr key={row.id}>
+                        <td>{row.studentName}</td>
+                        <td>{row.usn}</td>
+                        <td>{row.company}</td>
+                        <td>{row.driveTitle}</td>
+                        <td>{row.stage}</td>
+                        <td>{row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <HelpWidget />
     </div>

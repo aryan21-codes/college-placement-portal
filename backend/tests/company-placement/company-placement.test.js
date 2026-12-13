@@ -910,6 +910,90 @@ describe("Companies, Placements & Health Modules", () => {
         .set("Authorization", `Bearer ${fpcToken2}`);
       assert.strictEqual(detailRes.status, 403);
     });
+
+    it("updates summary metadata, screening questions, and stages via coordinator endpoints", async () => {
+      const fpcToken = mockAuth("FPC");
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({ id: "drive-1" }));
+      stubMethod(prisma, "$transaction", async (fn) =>
+        fn({
+          placementDrive: { update: async ({ data }) => ({ id: "drive-1", ...data }) },
+          driveActivityLog: { create: async () => ({}) }
+        })
+      );
+
+      const profileRes = await request(app)
+        .patch("/api/placements/drives/drive-1/profile")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({ dateOfVisit: "20 Nov 2026", jobProfileGroup: "Core Batch", flexibleShortlistingMode: true });
+      assert.strictEqual(profileRes.status, 200);
+      assert.strictEqual(profileRes.body.data.dateOfVisit, "20 Nov 2026");
+      assert.strictEqual(profileRes.body.data.jobProfileGroup, "Core Batch");
+      assert.strictEqual(profileRes.body.data.flexibleShortlistingMode, true);
+
+      const qRes = await request(app)
+        .patch("/api/placements/drives/drive-1/questions")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({ screeningQuestions: [{ question: "Willing to relocate?", type: "Yes / No" }] });
+      assert.strictEqual(qRes.status, 200);
+      assert.strictEqual(qRes.body.data.screeningQuestions.length, 1);
+
+      const stagesRes = await request(app)
+        .patch("/api/placements/drives/drive-1/stages")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({ stages: [{ id: "stage-1", name: "Online Test", type: "test", dateTime: "21 Nov", venue: "Lab 1" }] });
+      assert.strictEqual(stagesRes.status, 200);
+      assert.strictEqual(stagesRes.body.data.stages[0].venue, "Lab 1");
+    });
+
+    it("marks students with SELECTED applications as isPlaced even when Offer row is absent", async () => {
+      const adminToken = mockAuth("ADMIN");
+      stubMethod(prisma.placementCycle, "findFirst", async () => ({
+        id: "cycle-1",
+        title: "2026-27",
+        slug: "2026-27",
+        isCurrent: true,
+        startDate: new Date("2026-03-01"),
+        endDate: new Date("2027-06-30"),
+        drives: [],
+        enrollments: []
+      }));
+      stubMethod(prisma.studentPlacementCycle, "findMany", async () => [
+        {
+          student: {
+            id: "stu-selected",
+            name: "Rahul Sharma",
+            usn: "1CM24CS001",
+            branch: "CSE",
+            offers: [],
+            applications: [
+              {
+                status: "SELECTED",
+                stage: 2,
+                appliedAt: new Date("2026-11-01"),
+                drive: {
+                  title: "Software Engineer",
+                  packageLPA: 25,
+                  jobSource: "Campus Placement",
+                  location: "Bangalore",
+                  company: { name: "Google", location: "Bangalore" }
+                }
+              }
+            ]
+          }
+        }
+      ]);
+
+      const res = await request(app)
+        .get("/api/placements/cycles/2026-27/students?filter=placed")
+        .set("Authorization", `Bearer ${adminToken}`);
+
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.students.length, 1);
+      assert.strictEqual(res.body.students[0].isPlaced, true);
+      assert.strictEqual(res.body.students[0].company, "Google");
+      assert.strictEqual(res.body.students[0].offeredCTC, "₹ 25 LPA");
+    });
   });
 
   describe("Health API", () => {

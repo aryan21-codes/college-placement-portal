@@ -267,6 +267,7 @@ exports.getCycleDrives = async (req, res) => {
       status: d.status,
       companyId: d.companyId,
       companyName: d.company?.name,
+      companyLogoUrl: d.company?.logoUrl || null,
       companyLocation: d.company?.location || d.location,
       companyWebsite: d.company?.website,
       packageLPA: d.packageLPA,
@@ -390,9 +391,10 @@ exports.getCycleStudents = async (req, res) => {
     let records = enrollments.map((e) => {
       const student = e.student;
       const offer = student.offers?.[0];
-      const selectedApp = !offer && student.applications?.find((a) => a.status === "SELECTED" || a.status === "SHORTLISTED");
-      const placedDrive = offer?.drive;
+      const selectedApp = !offer && student.applications?.find((a) => a.status === "SELECTED");
+      const placedDrive = offer?.drive || selectedApp?.drive;
       const latestApp = student.applications?.[0];
+      const isPlaced = Boolean(offer || selectedApp);
 
       return {
         id: student.id,
@@ -426,12 +428,12 @@ exports.getCycleStudents = async (req, res) => {
         resumeFileName: latestApp?.resumeFileName || student.resumeFileName || "-",
         resumeUrl: student.resumeUrl || null,
         lastEdited: latestApp?.appliedAt || student.updatedAt || null,
-        isPlaced: Boolean(offer),
+        isPlaced,
         company: placedDrive?.company?.name || "-",
         jobTitle: placedDrive?.title || "-",
         jobSource: placedDrive?.jobSource || (placedDrive ? "Campus Placement" : "-"),
         jobProfileCTC: placedDrive?.ctcRange || (placedDrive?.packageLPA ? `₹ ${placedDrive.packageLPA} LPA` : "-"),
-        offeredCTC: offer?.offeredCTC || (placedDrive?.packageLPA ? `₹ ${placedDrive.packageLPA} LPA` : "-"),
+        offeredCTC: offer?.offeredCTC || (placedDrive?.ctcRange || (placedDrive?.packageLPA ? `₹ ${placedDrive.packageLPA} LPA` : "-")),
         location: offer?.location || placedDrive?.location || placedDrive?.company?.location || "-"
       };
     });
@@ -609,7 +611,8 @@ exports.getPlacementDriveById = async (req, res) => {
           include: {
             student: {
               include: {
-                offers: { select: { id: true } }
+                offers: { select: { id: true } },
+                user: { select: { isActive: true } }
               }
             }
           }
@@ -622,7 +625,7 @@ exports.getPlacementDriveById = async (req, res) => {
       return res.status(404).json({ message: "Job profile not found" });
     }
 
-    const [persistedActivityLogs, persistedCommLogs] = await Promise.all([
+    const [persistedActivityLogs, persistedCommLogs, coordinatorUsers] = await Promise.all([
       typeof prisma.driveActivityLog?.findMany === "function"
         ? prisma.driveActivityLog.findMany({
             where: { driveId: drive.id },
@@ -635,6 +638,16 @@ exports.getPlacementDriveById = async (req, res) => {
             where: { driveId: drive.id },
             orderBy: { createdAt: "desc" },
             take: 25
+          })
+        : Promise.resolve([]),
+      typeof prisma.user?.findMany === "function"
+        ? prisma.user.findMany({
+            where: {
+              role: { in: ["FPC", "ADMIN"] },
+              ...(req.user?.collegeId ? { collegeId: req.user.collegeId } : {})
+            },
+            select: { id: true, email: true, role: true },
+            take: 6
           })
         : Promise.resolve([])
     ]);
@@ -671,8 +684,53 @@ exports.getPlacementDriveById = async (req, res) => {
       }
     ];
 
-    const stages = drive.stages || defaultStages;
-    const collaborators = drive.collaborators || ["PT", "MS", "PR", "PT"];
+    const rawStages = Array.isArray(drive.stages) && drive.stages.length > 0 ? drive.stages : defaultStages;
+    const COLLABORATOR_PALETTE = ["#0284C7", "#059669", "#7C3AED", "#EA580C", "#0D9488", "#4F46E5"];
+    const collaborators = Array.isArray(drive.collaborators) && drive.collaborators.length > 0
+      ? drive.collaborators.map((c, idx) => {
+          if (typeof c === "object" && c !== null) {
+            return {
+              initials: c.initials || String(c.name || "CO").slice(0, 2).toUpperCase(),
+              name: c.name || "Coordinator",
+              role: c.role || "Placement Coordinator",
+              color: c.color || COLLABORATOR_PALETTE[idx % COLLABORATOR_PALETTE.length]
+            };
+          }
+          const matchingUser = coordinatorUsers[idx];
+          const label = matchingUser?.email ? matchingUser.email.split("@")[0] : String(c);
+          return {
+            initials: String(c).slice(0, 2).toUpperCase(),
+            name: label,
+            role: matchingUser?.role === "ADMIN" ? "Placement Admin" : "Placement Coordinator",
+            color: COLLABORATOR_PALETTE[idx % COLLABORATOR_PALETTE.length]
+          };
+        })
+      : coordinatorUsers.length > 0
+        ? coordinatorUsers.map((u, idx) => {
+            const localPart = u.email.split("@")[0];
+            return {
+              initials: localPart.slice(0, 2).toUpperCase(),
+              name: localPart,
+              role: u.role === "ADMIN" ? "Placement Admin" : "Placement Coordinator",
+              color: COLLABORATOR_PALETTE[idx % COLLABORATOR_PALETTE.length]
+            };
+          })
+        : [
+            { initials: "PC", name: "Placement Cell", role: "Coordinator", color: "#0284C7" }
+          ];
+
+    const stageCountMap = new Map();
+    const activeAllApps = drive.applications.filter(
+      (a) => String(a.status || "").toUpperCase() !== "WITHDRAWN"
+    );
+    activeAllApps.forEach((a) => {
+      const sIdx = Number(a.currentStage ?? a.stage ?? 0);
+      stageCountMap.set(sIdx, (stageCountMap.get(sIdx) || 0) + 1);
+    });
+    const stages = rawStages.map((st, idx) => ({
+      ...st,
+      applicantCount: stageCountMap.get(idx) ?? 0
+    }));
 
     res.json({
       id: drive.id,
@@ -690,6 +748,8 @@ exports.getPlacementDriveById = async (req, res) => {
       applicationStartDate: drive.applicationStartDate || null,
       deadline: drive.deadline,
       dateOfVisit: drive.dateOfVisit || null,
+      jobProfileGroup: drive.jobProfileGroup || null,
+      flexibleShortlistingMode: Boolean(drive.flexibleShortlistingMode),
       jobType: drive.jobType || "Full Time",
       workMode: drive.workMode || null,
       jobSource: drive.jobSource || "Campus Placement",
@@ -752,8 +812,11 @@ exports.getPlacementDriveById = async (req, res) => {
               tenthPercentage: true,
               twelfthPercentage: true,
               hasBacklogs: true,
+              trainingAttendance: true,
+              classroomAttendance: true,
               collegeId: true,
-              offers: { select: { id: true } }
+              offers: { select: { id: true } },
+              user: { select: { isActive: true } }
             },
             orderBy: { usn: "asc" }
           });
@@ -774,6 +837,9 @@ exports.getPlacementDriveById = async (req, res) => {
               twelfthPercentage: a.student?.twelfthPercentage ?? null,
               gender: a.student?.gender || null,
               category: a.student?.category || null,
+              trainingAttendance: a.student?.trainingAttendance ?? null,
+              classroomAttendance: a.student?.classroomAttendance ?? null,
+              isBlocked: a.student?.user?.isActive === false,
               isPlaced: Boolean(a.student?.offers?.length) || a.status === "SELECTED",
               currentStage: a.currentStage ?? a.stage ?? 0,
               status: a.status,
@@ -796,6 +862,9 @@ exports.getPlacementDriveById = async (req, res) => {
                 twelfthPercentage: s.twelfthPercentage ?? null,
                 gender: s.gender || null,
                 category: s.category || null,
+                trainingAttendance: s.trainingAttendance ?? null,
+                classroomAttendance: s.classroomAttendance ?? null,
+                isBlocked: s.user?.isActive === false,
                 isPlaced: Boolean(s.offers?.length)
               }))
           : undefined;
@@ -1450,4 +1519,145 @@ exports.getStudentPlacementDetail = asyncHandler(async (req, res) => {
   }
 
   return ApiResponse.ok(res, "Student placement detail retrieved successfully", student);
+});
+
+// 14. Update drive profile metadata: dateOfVisit, jobProfileGroup, flexibleShortlistingMode (FPC / ADMIN)
+exports.updateDriveProfile = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { dateOfVisit, jobProfileGroup, flexibleShortlistingMode } = req.body || {};
+
+  const existing = await prisma.placementDrive.findUnique({ where: { id } });
+  if (!existing) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const data = {};
+  if (dateOfVisit !== undefined) {
+    data.dateOfVisit = dateOfVisit ? String(dateOfVisit).trim() : null;
+  }
+  if (jobProfileGroup !== undefined) {
+    data.jobProfileGroup = jobProfileGroup ? String(jobProfileGroup).trim() : null;
+  }
+  if (flexibleShortlistingMode !== undefined) {
+    data.flexibleShortlistingMode = Boolean(flexibleShortlistingMode);
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextDrive = await tx.placementDrive.update({ where: { id }, data });
+    await tx.driveActivityLog.create({
+      data: {
+        driveId: id,
+        actorId: req.user?.id || null,
+        action: "PROFILE_META_UPDATED",
+        text: "Updated job profile summary metadata"
+      }
+    });
+    return nextDrive;
+  });
+
+  return ApiResponse.ok(res, "Job profile summary updated successfully", {
+    id: updated.id,
+    dateOfVisit: updated.dateOfVisit,
+    jobProfileGroup: updated.jobProfileGroup,
+    flexibleShortlistingMode: updated.flexibleShortlistingMode
+  });
+});
+
+// 15. Update screening questions (FPC / ADMIN)
+exports.updateDriveQuestions = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { screeningQuestions } = req.body || {};
+
+  if (!Array.isArray(screeningQuestions)) {
+    throw ApiError.badRequest("screeningQuestions must be an array", null, "VALIDATION_ERROR");
+  }
+
+  const existing = await prisma.placementDrive.findUnique({ where: { id } });
+  if (!existing) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const normalized = screeningQuestions
+    .map((item) => {
+      const q = typeof item?.question === "string" ? item.question.trim() : "";
+      if (!q) return null;
+      return {
+        question: q,
+        type: typeof item?.type === "string" && item.type.trim() ? item.type.trim() : "Short Text",
+        required: item?.required !== false
+      };
+    })
+    .filter(Boolean);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextDrive = await tx.placementDrive.update({
+      where: { id },
+      data: { screeningQuestions: normalized }
+    });
+    await tx.driveActivityLog.create({
+      data: {
+        driveId: id,
+        actorId: req.user?.id || null,
+        action: "QUESTIONS_UPDATED",
+        text: `Updated screening questions (${normalized.length})`
+      }
+    });
+    return nextDrive;
+  });
+
+  return ApiResponse.ok(res, "Screening questions updated successfully", {
+    id: updated.id,
+    screeningQuestions: updated.screeningQuestions
+  });
+});
+
+// 16. Update hiring stages (FPC / ADMIN)
+exports.updateDriveStages = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { stages } = req.body || {};
+
+  if (!Array.isArray(stages)) {
+    throw ApiError.badRequest("stages must be an array", null, "VALIDATION_ERROR");
+  }
+
+  const existing = await prisma.placementDrive.findUnique({ where: { id } });
+  if (!existing) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const normalized = stages
+    .map((st, idx) => {
+      const name = typeof st?.name === "string" ? st.name.trim() : "";
+      if (!name) return null;
+      return {
+        id: st?.id || `stage-${idx + 1}`,
+        name,
+        type: typeof st?.type === "string" && st.type.trim() ? st.type.trim() : "other",
+        dateTime: typeof st?.dateTime === "string" ? st.dateTime.trim() : "",
+        venue: typeof st?.venue === "string" ? st.venue.trim() : "",
+        notes: typeof st?.notes === "string" ? st.notes.trim() : ""
+      };
+    })
+    .filter(Boolean);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextDrive = await tx.placementDrive.update({
+      where: { id },
+      data: { stages: normalized }
+    });
+    await tx.driveActivityLog.create({
+      data: {
+        driveId: id,
+        actorId: req.user?.id || null,
+        action: "STAGES_UPDATED",
+        text: `Updated hiring workflow stages (${normalized.length})`
+      }
+    });
+    return nextDrive;
+  });
+
+  return ApiResponse.ok(res, "Hiring stages updated successfully", {
+    id: updated.id,
+    stages: updated.stages
+  });
 });

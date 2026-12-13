@@ -17,7 +17,10 @@ const {
   recordDriveAbsence,
   listCycleAbsences,
   exportCycleAbsencesCsv,
-  getStudentPlacementDetail
+  getStudentPlacementDetail,
+  updateDriveProfile,
+  updateDriveQuestions,
+  updateDriveStages
 } = require("../controllers/placement.controller");
 
 const router = express.Router();
@@ -39,6 +42,9 @@ router.get("/cycles/:identifier/absences", requireRoles("FPC", "ADMIN"), listCyc
 router.get("/cycles/:identifier/absences/export", requireRoles("FPC", "ADMIN"), exportCycleAbsencesCsv);
 router.patch("/drives/:id/status", requireRoles("FPC", "ADMIN"), updateDriveStatus);
 router.patch("/drives/:id/settings", requireRoles("FPC", "ADMIN"), updateDriveSettings);
+router.patch("/drives/:id/profile", requireRoles("FPC", "ADMIN"), updateDriveProfile);
+router.patch("/drives/:id/questions", requireRoles("FPC", "ADMIN"), updateDriveQuestions);
+router.patch("/drives/:id/stages", requireRoles("FPC", "ADMIN"), updateDriveStages);
 router.patch("/drives/:id/applications/bulk", requireRoles("FPC", "ADMIN"), bulkUpdateDriveApplications);
 router.post("/drives/:id/reminders", requireRoles("FPC", "ADMIN"), sendDriveReminder);
 router.post("/drives/:id/absences", requireRoles("FPC", "ADMIN"), recordDriveAbsence);
