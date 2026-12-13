@@ -11,8 +11,20 @@ import {
   Wrench,
   Calendar,
   Download,
+  Inbox,
+  AlertTriangle,
+  Send,
+  ExternalLink,
 } from 'lucide-react';
-import { API_BASE_URL, BACKEND_ORIGIN, getCompanies, getPlacementDriveById } from '../services/api';
+import {
+  API_BASE_URL,
+  BACKEND_ORIGIN,
+  getCompanies,
+  getPlacementDriveById,
+  updateDriveStatus,
+  updateDriveSettings,
+  sendDriveReminder,
+} from '../services/api';
 import HelpWidget from '../components/common/HelpWidget';
 import './JobProfileDetails.css';
 
@@ -50,10 +62,40 @@ function JobProfileDetails() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [applicantsModalOpen, setApplicantsModalOpen] = useState(false);
   const [applicantsTab, setApplicantsTab] = useState('applied');
+  const [applicantsSearch, setApplicantsSearch] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [statusDraft, setStatusDraft] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
+  const [maxOffersInput, setMaxOffersInput] = useState('');
+  const [maxBeforeInput, setMaxBeforeInput] = useState('');
+  const [maxAfterInput, setMaxAfterInput] = useState('');
+  const [allowWithdrawInProcess, setAllowWithdrawInProcess] = useState(false);
 
   const applicants = profile?.applicants || [];
   const notAppliedStudents = profile?.notAppliedStudents || [];
   const stats = profile?.applicationStats || {};
+  const totalEligible = stats.totalEligible ?? 0;
+  const totalApplied = stats.totalApplied ?? applicants.length;
+  const totalNotApplied = stats.totalNotApplied ?? notAppliedStudents.length;
+  const eligibleAppliedCount = stats.eligibleAppliedCount ?? Math.min(totalApplied, totalEligible);
+  const progressPercent = totalEligible > 0
+    ? Math.min(100, Math.round((eligibleAppliedCount / totalEligible) * 100))
+    : 0;
+
+  const normalizedSearch = applicantsSearch.trim().toLowerCase();
+  const filteredApplicants = normalizedSearch
+    ? applicants.filter((a) =>
+        [a.name, a.usn, a.branch, a.batch, a.status]
+          .some((val) => String(val ?? '').toLowerCase().includes(normalizedSearch))
+      )
+    : applicants;
+  const filteredNotApplied = normalizedSearch
+    ? notAppliedStudents.filter((s) =>
+        [s.name, s.usn, s.branch, s.batch]
+          .some((val) => String(val ?? '').toLowerCase().includes(normalizedSearch))
+      )
+    : notAppliedStudents;
 
   const handleDownloadApplicantsCsv = () => {
     const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
@@ -112,6 +154,12 @@ function JobProfileDetails() {
       .then((data) => {
         if (!cancelled) {
           setProfile(data);
+          setStatusDraft(data?.status || 'Accepting Applications');
+          setCancelReason(data?.cancellationReason || '');
+          setMaxOffersInput(data?.maxOffers ?? '');
+          setMaxBeforeInput(data?.maxAttemptsBeforeOffer ?? '');
+          setMaxAfterInput(data?.maxAttemptsAfterOffer ?? '');
+          setAllowWithdrawInProcess(Boolean(data?.allowWithdrawalInProcess));
           setError('');
         }
       })
@@ -156,6 +204,81 @@ function JobProfileDetails() {
     navigator.clipboard.writeText(window.location.href);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
+  }
+
+  async function refreshDrive() {
+    const updated = await getPlacementDriveById(driveId);
+    setProfile(updated);
+    setStatusDraft(updated?.status || 'Accepting Applications');
+    setCancelReason(updated?.cancellationReason || '');
+    setMaxOffersInput(updated?.maxOffers ?? '');
+    setMaxBeforeInput(updated?.maxAttemptsBeforeOffer ?? '');
+    setMaxAfterInput(updated?.maxAttemptsAfterOffer ?? '');
+    setAllowWithdrawInProcess(Boolean(updated?.allowWithdrawalInProcess));
+  }
+
+  async function handleStatusUpdate() {
+    if (!statusDraft || actionBusy) return;
+    if (statusDraft === 'Cancelled' && !cancelReason.trim()) {
+      setError('Please enter a cancellation reason.');
+      return;
+    }
+    setActionBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      await updateDriveStatus(driveId, {
+        status: statusDraft,
+        cancellationReason: statusDraft === 'Cancelled' ? cancelReason.trim() : undefined,
+      });
+      await refreshDrive();
+      setActionNotice(`Drive status updated to ${statusDraft}.`);
+    } catch (err) {
+      setError(err.message || 'Unable to update drive status.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleSendReminder() {
+    if (actionBusy) return;
+    setActionBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      const res = await sendDriveReminder(driveId, { target: 'NOT_APPLIED' });
+      const log = res?.data;
+      await refreshDrive();
+      setActionNotice(
+        `Reminder logged for ${log?.recipientCount ?? 0} eligible student(s) (${log?.deliveryStatus || 'RECORDED'}).`
+      );
+    } catch (err) {
+      setError(err.message || 'Unable to send reminder.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleSaveSettings(e) {
+    e?.preventDefault();
+    if (actionBusy) return;
+    setActionBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      await updateDriveSettings(driveId, {
+        maxOffers: maxOffersInput === '' ? null : Number(maxOffersInput),
+        maxAttemptsBeforeOffer: maxBeforeInput === '' ? null : Number(maxBeforeInput),
+        maxAttemptsAfterOffer: maxAfterInput === '' ? null : Number(maxAfterInput),
+        allowWithdrawalInProcess: allowWithdrawInProcess,
+      });
+      await refreshDrive();
+      setActionNotice('Category & withdrawal settings saved.');
+    } catch (err) {
+      setError(err.message || 'Unable to save settings.');
+    } finally {
+      setActionBusy(false);
+    }
   }
 
   if (loading) {
@@ -404,21 +527,27 @@ function JobProfileDetails() {
                         <span>Stage 1</span>
                         <CheckCircle2 size={14} className="green-check" />
                         <span className="stage-name">Online test</span>
-                        <span className="stage-shortlist-link">Shortlist</span>
+                        <Link to={`/job-profile/${driveId}/applicants?stage=1`} className="stage-shortlist-link">
+                          Shortlist
+                        </Link>
                       </div>
 
                       <div className="process-stage-item">
                         <span>Stage 2</span>
                         <CheckCircle2 size={14} className="green-check" />
                         <span className="stage-name">Technical interview</span>
-                        <span className="stage-shortlist-link">Shortlist</span>
+                        <Link to={`/job-profile/${driveId}/applicants?stage=2`} className="stage-shortlist-link">
+                          Shortlist
+                        </Link>
                       </div>
 
                       <div className="process-stage-item">
                         <span>Stage 3</span>
                         <CheckCircle2 size={14} className="green-check" />
                         <span className="stage-name">HR interview</span>
-                        <span className="stage-shortlist-link">Shortlist</span>
+                        <Link to={`/job-profile/${driveId}/applicants?stage=3`} className="stage-shortlist-link">
+                          Shortlist
+                        </Link>
                       </div>
                     </div>
                   </div>
@@ -566,19 +695,24 @@ function JobProfileDetails() {
             {/* 5. Additional Info */}
             {activeSection === 'Additional Info' && (
               <div className="tab-pane-content">
-                <h3>Additional Information</h3>
-                <div className="info-block">
+                <div className="section-title-with-info">
+                  <h3>Additional Information</h3>
+                </div>
+                <div className="eligibility-table-card info-kv-card">
+                  <div className="eligibility-row">
+                    <span>Working Mode</span>
+                    <strong>{profile.workMode || 'Not specified'}</strong>
+                  </div>
+                  <div className="eligibility-row">
+                    <span>Perks &amp; Benefits</span>
+                    <strong>{profile.perksAndBenefits || 'Not specified'}</strong>
+                  </div>
+                </div>
+                <div className="detail-rich-block">
+                  <h4>Company Profile</h4>
                   <p>
-                    <strong>Company Profile:</strong>{' '}
                     {profile.companyProfile ||
                       `${companyName} is a participating campus recruitment partner.`}
-                  </p>
-                  <p>
-                    <strong>Working Mode:</strong> {profile.workMode || 'Not specified'}
-                  </p>
-                  <p>
-                    <strong>Perks &amp; Benefits:</strong>{' '}
-                    {profile.perksAndBenefits || 'Not specified'}
                   </p>
                 </div>
               </div>
@@ -587,17 +721,21 @@ function JobProfileDetails() {
             {/* 6. TalentLens */}
             {activeSection === 'TalentLens' && (
               <div className="tab-pane-content">
-                <h3>TalentLens Assessment</h3>
+                <div className="section-title-with-info">
+                  <h3>TalentLens Assessment</h3>
+                </div>
                 <div className="assessment-card">
                   <div className="assessment-header">
-                    <strong>Standard Cognitive & Technical Battery</strong>
+                    <strong>Standard Cognitive &amp; Technical Battery</strong>
                     <span className="status-badge status-completed">Configured</span>
                   </div>
-                  <p>Duration: 90 Minutes | Platform: TalentLens Assessment Engine</p>
-                  <ul>
-                    <li>Quantitative Aptitude & Logical Reasoning (30 questions)</li>
-                    <li>Technical & Core Computer Science (30 questions)</li>
-                    <li>Hands-on Coding Problems: 2 challenges (Data Structures & Algorithms)</li>
+                  <p className="assessment-meta">
+                    Duration: 90 Minutes &bull; Platform: TalentLens Assessment Engine
+                  </p>
+                  <ul className="assessment-list">
+                    <li>Quantitative Aptitude &amp; Logical Reasoning (30 questions)</li>
+                    <li>Technical &amp; Core Computer Science (30 questions)</li>
+                    <li>Hands-on Coding Problems: 2 challenges (Data Structures &amp; Algorithms)</li>
                   </ul>
                   <p className="note-text">Shortlisting Cut-off Percentile: 75% aggregate.</p>
                 </div>
@@ -607,17 +745,22 @@ function JobProfileDetails() {
             {/* 7. Additional Questions */}
             {activeSection === 'Additional Questions' && (
               <div className="tab-pane-content">
-                <h3>Additional Screening Questions</h3>
+                <div className="section-title-with-info">
+                  <h3>Additional Screening Questions</h3>
+                </div>
                 {questionsList ? (
                   <ol className="screening-questions-list">
                     {questionsList.map((q, idx) => (
-                      <li key={idx}>
-                        {q.question} <em>({q.type || 'Short Text'})</em>
+                      <li key={idx} className="screening-question-item">
+                        <span className="question-text">{q.question}</span>
+                        <span className="question-type-pill">{q.type || 'Short Text'}</span>
                       </li>
                     ))}
                   </ol>
                 ) : (
-                  <p className="note-text">No screening questions configured for this job profile.</p>
+                  <div className="empty-state-note">
+                    No screening questions configured for this job profile.
+                  </div>
                 )}
               </div>
             )}
@@ -746,62 +889,144 @@ function JobProfileDetails() {
             {/* 11. Category */}
             {activeSection === 'Category' && (
               <div className="tab-pane-content">
-                <h3>Category &amp; Classification</h3>
-                <div className="category-details">
-                  <p>
-                    <strong>Placement Tier:</strong> {profile.placementTier || 'Not specified'}
-                  </p>
-                  <p>
-                    <strong>Industry Domain:</strong> {profile.industryDomain || 'Not specified'}
-                  </p>
-                  <p>
-                    <strong>Department Access:</strong> {coursesList.join(', ')}
-                  </p>
+                <div className="section-title-with-info">
+                  <h3>Category &amp; Classification</h3>
                 </div>
+                <div className="eligibility-table-card category-details">
+                  <div className="eligibility-row">
+                    <span>Placement Tier</span>
+                    <strong>{profile.placementTier || 'Not specified'}</strong>
+                  </div>
+                  <div className="eligibility-row">
+                    <span>Industry Domain</span>
+                    <strong>{profile.industryDomain || 'Not specified'}</strong>
+                  </div>
+                  <div className="eligibility-row">
+                    <span>Department Access</span>
+                    <strong>{coursesList.join(', ')}</strong>
+                  </div>
+                </div>
+
+                <form className="settings-form-card" onSubmit={handleSaveSettings}>
+                  <h4>Category Offer &amp; Attempt Caps</h4>
+                  <div className="settings-inputs-grid">
+                    <label>
+                      <span>Max offers in this category</span>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Unlimited"
+                        value={maxOffersInput}
+                        onChange={(e) => setMaxOffersInput(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Max attempts before any offer</span>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Unlimited"
+                        value={maxBeforeInput}
+                        onChange={(e) => setMaxBeforeInput(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Max attempts after any offer</span>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Unlimited"
+                        value={maxAfterInput}
+                        onChange={(e) => setMaxAfterInput(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" className="save-settings-btn" disabled={actionBusy}>
+                    Save Category Rules
+                  </button>
+                </form>
               </div>
             )}
 
             {/* 12. Withdrawal Options */}
             {activeSection === 'Withdrawal Options' && (
               <div className="tab-pane-content">
-                <h3>Withdrawal Options</h3>
-                <p>
-                  {profile.withdrawalPolicy ||
-                    'Students can voluntarily withdraw their applications before the Online Test shortlist is published. Post-shortlist withdrawal requires written approval from the Placement Cell.'}
-                </p>
+                <div className="section-title-with-info">
+                  <h3>Withdrawal Options</h3>
+                </div>
+                <div className="policy-card">
+                  <p>
+                    {profile.withdrawalPolicy ||
+                      'Students can voluntarily withdraw their applications before the Online Test shortlist is published. Post-shortlist withdrawal requires written approval from the Placement Cell.'}
+                  </p>
+                </div>
+                <label className="withdrawal-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={allowWithdrawInProcess}
+                    onChange={(e) => setAllowWithdrawInProcess(e.target.checked)}
+                  />
+                  <span>Allow student application withdrawal after the job profile is in process?</span>
+                </label>
+                <button
+                  type="button"
+                  className="save-settings-btn"
+                  disabled={actionBusy}
+                  onClick={handleSaveSettings}
+                >
+                  Save Withdrawal Option
+                </button>
               </div>
             )}
 
             {/* 13. Advanced Options */}
             {activeSection === 'Advanced Options' && (
               <div className="tab-pane-content">
-                <h3>Advanced Options</h3>
-                <p>
-                  <strong>Offer Policy:</strong>{' '}
-                  {profile.offerPolicy ||
-                    'Standard single offer rule applies upon confirmation of selection.'}
-                </p>
+                <div className="section-title-with-info">
+                  <h3>Advanced Options</h3>
+                </div>
+                <div className="eligibility-table-card policy-kv-card">
+                  <div className="eligibility-row">
+                    <span>Offer Policy</span>
+                    <strong>
+                      {profile.offerPolicy ||
+                        'Standard single offer rule applies upon confirmation of selection.'}
+                    </strong>
+                  </div>
+                </div>
               </div>
             )}
 
             {/* 14. Communication Log */}
             {activeSection === 'Communication Log' && (
               <div className="tab-pane-content">
-                <h3>Communication Log</h3>
-                <div className="comm-log-list">
-                  <div className="comm-item">
-                    <span className="comm-date">14 days ago</span>
-                    <strong>Applications Published:</strong> Notification sent to all eligible students of batch 2027.
-                  </div>
-                  <div className="comm-item">
-                    <span className="comm-date">10 days ago</span>
-                    <strong>Online Test Schedule Broadcast:</strong> Test link and instructions dispatched.
-                  </div>
-                  <div className="comm-item">
-                    <span className="comm-date">5 days ago</span>
-                    <strong>Final Results Declared:</strong> Selection list finalized.
-                  </div>
+                <div className="section-title-with-info">
+                  <h3>Communication Log</h3>
                 </div>
+                {Array.isArray(profile.communicationLogs) && profile.communicationLogs.length > 0 ? (
+                  <div className="comm-log-list">
+                    {profile.communicationLogs.map((item) => (
+                      <div key={item.id} className="comm-item">
+                        <span className="comm-date">
+                          {new Date(item.createdAt).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                          })}
+                        </span>
+                        <div className="comm-body">
+                          <strong>
+                            {item.subject} ({item.recipientCount} recipients &bull; {item.deliveryStatus})
+                          </strong>
+                          <p>{item.message}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="empty-state-note">
+                    No communications or reminder emails have been sent for this job profile yet.
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -813,39 +1038,157 @@ function JobProfileDetails() {
               className="no-applicants-btn"
               onClick={() => setApplicantsModalOpen(true)}
             >
-              {profile.applicationStats?.totalApplied > 0
-                ? `${profile.applicationStats.totalApplied} Applicants`
+              {totalApplied > 0
+                ? `${totalApplied} ${totalApplied === 1 ? 'Applicant' : 'Applicants'}`
                 : 'No Applicants'}
             </button>
 
+            <Link to={`/job-profile/${driveId}/applicants`} className="open-ats-link">
+              <span>Open Full Applicants Workspace</span>
+              <ExternalLink size={13} />
+            </Link>
+
+            {actionNotice && <div className="sidebar-notice-banner">{actionNotice}</div>}
+
             <div className="application-progress-box">
-              <span className="progress-title">Application Progress</span>
-              <span className="progress-count">
-                {profile.applicationStats?.totalApplied || 0} applied out of{' '}
-                {profile.applicationStats?.totalEligible || 0} eligible
-              </span>
+              <div className="progress-header-row">
+                <span className="progress-title">Application Progress</span>
+                <span className="progress-percent">{progressPercent}%</span>
+              </div>
+              <div className="progress-track">
+                <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
+              </div>
+              <div className="progress-stats-grid">
+                <div className="progress-stat-row">
+                  <span>Eligible applicants</span>
+                  <strong>{totalEligible}</strong>
+                </div>
+                <div className="progress-stat-row">
+                  <span>Applied</span>
+                  <strong>{totalApplied}</strong>
+                </div>
+                <div className="progress-stat-row">
+                  <span>Eligible (not applied)</span>
+                  <strong>{totalNotApplied}</strong>
+                </div>
+              </div>
             </div>
 
-            <div className="process-completed-card">
-              <div className="circle-check-wrapper">
-                <CheckCircle2 size={36} strokeWidth={1.5} className="big-green-check" />
-              </div>
-              <p className="process-completed-text">
-                The process is completed. The final list of selected students is here.
-              </p>
+            {(() => {
+              const s = (profile.status || '').toLowerCase();
+              if (s === 'cancelled') {
+                return (
+                  <div className="process-cancelled-card">
+                    <AlertTriangle size={34} strokeWidth={1.6} className="big-red-alert" />
+                    <p className="process-cancelled-title">This job profile has been cancelled.</p>
+                    {profile.cancellationReason && (
+                      <p className="process-cancelled-reason">"{profile.cancellationReason}"</p>
+                    )}
+                  </div>
+                );
+              }
+              if (s.includes('accepting') || s.includes('open')) {
+                return (
+                  <div className="process-open-card">
+                    <Inbox size={32} strokeWidth={1.5} className="big-blue-inbox" />
+                    <p className="process-open-text">
+                      Eligible students can apply for <strong>{jobTitle}</strong>.
+                      {profile.deadline
+                        ? ` Deadline: ${formatDateDisplay(profile.deadline)}.`
+                        : ''}
+                    </p>
+                    <button
+                      type="button"
+                      className="send-reminder-btn"
+                      disabled={actionBusy}
+                      onClick={handleSendReminder}
+                    >
+                      <Send size={13} />
+                      <span>Send Reminder Email</span>
+                    </button>
+                  </div>
+                );
+              }
+              if (s === 'completed') {
+                return (
+                  <div className="process-completed-card">
+                    <div className="circle-check-wrapper">
+                      <CheckCircle2 size={36} strokeWidth={1.5} className="big-green-check" />
+                    </div>
+                    <p className="process-completed-text">
+                      The process is completed.{' '}
+                      <Link to={`/job-profile/${driveId}/applicants`} className="status-inline-link">
+                        View applicants &amp; selections
+                      </Link>
+                      .
+                    </p>
+                  </div>
+                );
+              }
+              return (
+                <div className="process-completed-card">
+                  <p className="process-completed-text">
+                    Current drive status: <strong>{profile.status || 'In Process'}</strong>
+                  </p>
+                </div>
+              );
+            })()}
+
+            <div className="status-lifecycle-card">
+              <span className="activity-header">Manage Drive Status</span>
+              <select
+                className="status-lifecycle-select"
+                value={statusDraft}
+                onChange={(e) => setStatusDraft(e.target.value)}
+              >
+                {[
+                  'Draft',
+                  'Accepting Applications',
+                  'Closed For Applications',
+                  'Applications Published',
+                  'In Process',
+                  'Hold',
+                  'Completed',
+                  'Cancelled',
+                ].map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+              {statusDraft === 'Cancelled' && (
+                <input
+                  type="text"
+                  className="status-cancel-input"
+                  placeholder="Cancellation reason..."
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                />
+              )}
+              <button
+                type="button"
+                className="status-save-btn"
+                disabled={actionBusy}
+                onClick={handleStatusUpdate}
+              >
+                Update Status
+              </button>
             </div>
 
             <div className="activity-section">
               <span className="activity-header">Activity</span>
               <ul className="activity-list">
-                <li>
-                  <span className="activity-dot" />
-                  <span className="activity-label">In Process 14 days ago</span>
-                </li>
-                <li>
-                  <span className="activity-dot" />
-                  <span className="activity-label">Applications Published 14 days ago</span>
-                </li>
+                {(Array.isArray(profile.activity) && profile.activity.length > 0
+                  ? profile.activity
+                  : [{ text: profile.status || 'Active', timestamp: 'Recently' }]
+                ).map((item, idx) => (
+                  <li key={item.id || idx}>
+                    <span className="activity-dot" />
+                    <span className="activity-label">
+                      {item.text} {item.timestamp ? `• ${item.timestamp}` : ''}
+                    </span>
+                  </li>
+                ))}
               </ul>
             </div>
           </aside>
@@ -937,106 +1280,73 @@ function JobProfileDetails() {
               </div>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                gap: '12px',
-                padding: '12px 20px',
-                background: '#f8fafc',
-                borderBottom: '1px solid #e2e8f0',
-                fontSize: '13px',
-                color: '#334155',
-              }}
-            >
+            <div className="applicants-summary-bar">
               <span>
-                <strong>Applied:</strong> {stats.totalApplied ?? applicants.length}
+                <strong>Applied:</strong> {totalApplied}
               </span>
               <span>
-                <strong>Eligible (Not Applied):</strong>{' '}
-                {stats.totalNotApplied ?? notAppliedStudents.length}
+                <strong>Eligible (Not Applied):</strong> {totalNotApplied}
               </span>
               <span>
-                <strong>Total Eligible:</strong> {stats.totalEligible ?? 0}
+                <strong>Total Eligible:</strong> {totalEligible}
               </span>
+              <input
+                type="search"
+                className="applicants-search-input"
+                placeholder="Filter by name, USN, branch..."
+                value={applicantsSearch}
+                onChange={(e) => setApplicantsSearch(e.target.value)}
+              />
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                gap: '8px',
-                padding: '10px 20px 0',
-                borderBottom: '1px solid #e2e8f0',
-              }}
-            >
+            <div className="applicants-modal-tabs">
               <button
                 type="button"
+                className={`applicants-tab-btn ${applicantsTab === 'applied' ? 'active' : ''}`}
                 onClick={() => setApplicantsTab('applied')}
-                style={{
-                  padding: '8px 14px',
-                  border: 'none',
-                  borderBottom:
-                    applicantsTab === 'applied'
-                      ? '2px solid #0284c7'
-                      : '2px solid transparent',
-                  background: 'transparent',
-                  color: applicantsTab === 'applied' ? '#0284c7' : '#64748b',
-                  fontWeight: 600,
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                }}
               >
-                Applied ({applicants.length})
+                Applied ({filteredApplicants.length}{normalizedSearch ? ` / ${applicants.length}` : ''})
               </button>
               <button
                 type="button"
+                className={`applicants-tab-btn ${applicantsTab === 'not_applied' ? 'active' : ''}`}
                 onClick={() => setApplicantsTab('not_applied')}
-                style={{
-                  padding: '8px 14px',
-                  border: 'none',
-                  borderBottom:
-                    applicantsTab === 'not_applied'
-                      ? '2px solid #0284c7'
-                      : '2px solid transparent',
-                  background: 'transparent',
-                  color: applicantsTab === 'not_applied' ? '#0284c7' : '#64748b',
-                  fontWeight: 600,
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                }}
               >
-                Eligible (Not Applied) ({notAppliedStudents.length})
+                Eligible (Not Applied) ({filteredNotApplied.length}{normalizedSearch ? ` / ${notAppliedStudents.length}` : ''})
               </button>
             </div>
 
-            <div style={{ padding: '16px 20px', overflowY: 'auto', flex: 1 }}>
+            <div className="applicants-modal-body">
               {applicantsTab === 'applied' ? (
-                applicants.length === 0 ? (
-                  <p style={{ color: '#64748b', fontSize: '14px', margin: 0 }}>
-                    No students have applied to this drive yet.
+                filteredApplicants.length === 0 ? (
+                  <p className="applicants-empty-text">
+                    {normalizedSearch
+                      ? 'No applied students match your filter.'
+                      : 'No students have applied to this drive yet.'}
                   </p>
                 ) : (
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                  <table className="applicants-table">
                     <thead>
-                      <tr style={{ textAlign: 'left', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-                        <th style={{ padding: '8px' }}>Name</th>
-                        <th style={{ padding: '8px' }}>USN</th>
-                        <th style={{ padding: '8px' }}>Branch</th>
-                        <th style={{ padding: '8px' }}>Batch</th>
-                        <th style={{ padding: '8px' }}>CGPA</th>
-                        <th style={{ padding: '8px' }}>Status</th>
-                        <th style={{ padding: '8px' }}>Applied Date</th>
+                      <tr>
+                        <th>Name</th>
+                        <th>USN</th>
+                        <th>Branch</th>
+                        <th>Batch</th>
+                        <th>CGPA</th>
+                        <th>Status</th>
+                        <th>Applied Date</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {applicants.map((a) => (
-                        <tr key={a.applicationId || a.studentId} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '8px', fontWeight: 500, color: '#0f172a' }}>{a.name}</td>
-                          <td style={{ padding: '8px' }}>{a.usn || '-'}</td>
-                          <td style={{ padding: '8px' }}>{a.branch || '-'}</td>
-                          <td style={{ padding: '8px' }}>{a.batch ?? '-'}</td>
-                          <td style={{ padding: '8px' }}>{a.cgpa ?? '-'}</td>
-                          <td style={{ padding: '8px' }}>{a.status || 'APPLIED'}</td>
-                          <td style={{ padding: '8px' }}>
+                      {filteredApplicants.map((a) => (
+                        <tr key={a.applicationId || a.studentId}>
+                          <td className="applicants-name-cell">{a.name}</td>
+                          <td>{a.usn || '-'}</td>
+                          <td>{a.branch || '-'}</td>
+                          <td>{a.batch ?? '-'}</td>
+                          <td>{a.cgpa ?? '-'}</td>
+                          <td>{a.status || 'APPLIED'}</td>
+                          <td>
                             {a.appliedAt ? new Date(a.appliedAt).toLocaleDateString() : '-'}
                           </td>
                         </tr>
@@ -1044,29 +1354,31 @@ function JobProfileDetails() {
                     </tbody>
                   </table>
                 )
-              ) : notAppliedStudents.length === 0 ? (
-                <p style={{ color: '#64748b', fontSize: '14px', margin: 0 }}>
-                  No eligible non-applicant students found.
+              ) : filteredNotApplied.length === 0 ? (
+                <p className="applicants-empty-text">
+                  {normalizedSearch
+                    ? 'No eligible non-applicant students match your filter.'
+                    : 'No eligible non-applicant students found.'}
                 </p>
               ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <table className="applicants-table">
                   <thead>
-                    <tr style={{ textAlign: 'left', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-                      <th style={{ padding: '8px' }}>Name</th>
-                      <th style={{ padding: '8px' }}>USN</th>
-                      <th style={{ padding: '8px' }}>Branch</th>
-                      <th style={{ padding: '8px' }}>Batch</th>
-                      <th style={{ padding: '8px' }}>CGPA</th>
+                    <tr>
+                      <th>Name</th>
+                      <th>USN</th>
+                      <th>Branch</th>
+                      <th>Batch</th>
+                      <th>CGPA</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {notAppliedStudents.map((s) => (
-                      <tr key={s.studentId} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                        <td style={{ padding: '8px', fontWeight: 500, color: '#0f172a' }}>{s.name}</td>
-                        <td style={{ padding: '8px' }}>{s.usn || '-'}</td>
-                        <td style={{ padding: '8px' }}>{s.branch || '-'}</td>
-                        <td style={{ padding: '8px' }}>{s.batch ?? '-'}</td>
-                        <td style={{ padding: '8px' }}>{s.cgpa ?? '-'}</td>
+                    {filteredNotApplied.map((s) => (
+                      <tr key={s.studentId}>
+                        <td className="applicants-name-cell">{s.name}</td>
+                        <td>{s.usn || '-'}</td>
+                        <td>{s.branch || '-'}</td>
+                        <td>{s.batch ?? '-'}</td>
+                        <td>{s.cgpa ?? '-'}</td>
                       </tr>
                     ))}
                   </tbody>

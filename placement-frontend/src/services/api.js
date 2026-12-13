@@ -90,3 +90,64 @@ export const createJobPost = (payload, file = null) => {
     body: formData,
   });
 };
+
+export const updateDriveStatus = (driveId, payload) =>
+  apiRequest(`/placements/drives/${driveId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+
+export const updateDriveSettings = (driveId, payload) =>
+  apiRequest(`/placements/drives/${driveId}/settings`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+
+export const bulkUpdateDriveApplications = (driveId, payload) =>
+  apiRequest(`/placements/drives/${driveId}/applications/bulk`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+
+export const sendDriveReminder = (driveId, payload = {}) =>
+  apiRequest(`/placements/drives/${driveId}/reminders`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const getCycleAbsences = (identifier) =>
+  apiRequest(`/placements/cycles/${identifier}/absences`);
+
+export const recordDriveAbsence = (driveId, payload) =>
+  apiRequest(`/placements/drives/${driveId}/absences`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export async function downloadCycleAbsencesCsv(identifier) {
+  const token = localStorage.getItem('accessToken');
+  const response = await fetch(
+    `${API_BASE_URL}/placements/cycles/${encodeURIComponent(identifier)}/absences/export`,
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to export absence report (${response.status})`);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `Absence_Report_${identifier}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export const getStudentPlacementDetail = (studentId) =>
+  apiRequest(`/placements/students/${studentId}`);
+
+export const getCoordinatorStudentProfile = (studentId) =>
+  apiRequest(`/students/${studentId}`);

@@ -9,7 +9,15 @@ const {
   getCycleDrives,
   getCycleStudents,
   getPlacementDriveById,
-  downloadDriveAttachment
+  downloadDriveAttachment,
+  updateDriveStatus,
+  updateDriveSettings,
+  bulkUpdateDriveApplications,
+  sendDriveReminder,
+  recordDriveAbsence,
+  listCycleAbsences,
+  exportCycleAbsencesCsv,
+  getStudentPlacementDetail
 } = require("../controllers/placement.controller");
 
 const router = express.Router();
@@ -27,5 +35,13 @@ router.get("/attachments/:attachmentId/download", downloadDriveAttachment);
 // Coordinator-only (FPC / ADMIN) placement management & student report endpoints
 router.post("/cycles", requireRoles("FPC", "ADMIN"), createPlacementCycle);
 router.get("/cycles/:identifier/students", requireRoles("FPC", "ADMIN"), getCycleStudents);
+router.get("/cycles/:identifier/absences", requireRoles("FPC", "ADMIN"), listCycleAbsences);
+router.get("/cycles/:identifier/absences/export", requireRoles("FPC", "ADMIN"), exportCycleAbsencesCsv);
+router.patch("/drives/:id/status", requireRoles("FPC", "ADMIN"), updateDriveStatus);
+router.patch("/drives/:id/settings", requireRoles("FPC", "ADMIN"), updateDriveSettings);
+router.patch("/drives/:id/applications/bulk", requireRoles("FPC", "ADMIN"), bulkUpdateDriveApplications);
+router.post("/drives/:id/reminders", requireRoles("FPC", "ADMIN"), sendDriveReminder);
+router.post("/drives/:id/absences", requireRoles("FPC", "ADMIN"), recordDriveAbsence);
+router.get("/students/:studentId", requireRoles("FPC", "ADMIN"), getStudentPlacementDetail);
 
 module.exports = router;

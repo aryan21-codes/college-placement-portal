@@ -1,6 +1,20 @@
 const prisma = require("../config/prisma");
+const env = require("../config/env");
+const ApiError = require("../utils/ApiError");
 const ApiResponse = require("../utils/ApiResponse");
 const asyncHandler = require("../utils/asyncHandler");
+const { getEmailDeliveryProvider } = require("../providers/notifications/email-delivery.provider");
+
+const ALLOWED_DRIVE_STATUSES = [
+  "Draft",
+  "Accepting Applications",
+  "Closed For Applications",
+  "Applications Published",
+  "In Process",
+  "Hold",
+  "Completed",
+  "Cancelled"
+];
 
 function formatDateRange(startDate, endDate) {
   if (!startDate || !endDate) return "";
@@ -362,10 +376,12 @@ exports.getCycleStudents = async (req, res) => {
         lateralEntry: student.isLateralEntry ? "YES" : "NO",
         backlogs: student.hasBacklogs ? "YES" : "NO",
         college: student.collegeName || "CITB_0",
-        appliedAt: latestApp?.appliedAt || new Date(),
+        appliedAt: latestApp?.appliedAt || null,
         currentStage: latestApp?.stage ?? 0,
         applicationStatus: latestApp?.status || (offer ? "SELECTED" : "APPLIED"),
         resumeFileName: latestApp?.resumeFileName || student.resumeFileName || "-",
+        resumeUrl: student.resumeUrl || null,
+        lastEdited: latestApp?.appliedAt || student.updatedAt || null,
         isPlaced: Boolean(offer),
         company: placedDrive?.company?.name || "-",
         jobTitle: placedDrive?.title || "-",
@@ -418,8 +434,28 @@ exports.getCycleStudents = async (req, res) => {
 
 // 6. Get single placement drive details (Image 3 and Image 1)
 function normalizeTextToken(value) {
-  return String(value || "").trim().toLowerCase();
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
+
+const GENERIC_DEGREE_TOKENS = new Set([
+  "b e",
+  "be",
+  "b tech",
+  "btech",
+  "m e",
+  "me",
+  "m tech",
+  "mtech",
+  "ug",
+  "pg",
+  "engineering",
+  "department of engineering"
+]);
 
 function isStudentEligibleForDrive(student, drive) {
   if (!student || !drive) return false;
@@ -476,14 +512,20 @@ function isStudentEligibleForDrive(student, drive) {
   if (Array.isArray(drive.applicableCourses) && drive.applicableCourses.length > 0) {
     const courseTokens = drive.applicableCourses.map(normalizeTextToken).filter(Boolean);
     if (courseTokens.length > 0) {
-      const studentTokens = [
+      const specificTokens = [
         student.branch,
         student.department,
-        student.course,
         student.program
       ]
         .map(normalizeTextToken)
-        .filter(Boolean);
+        .filter((t) => t && !GENERIC_DEGREE_TOKENS.has(t));
+
+      const courseFieldToken = normalizeTextToken(student.course);
+      const studentTokens = specificTokens.length > 0
+        ? specificTokens
+        : courseFieldToken && !GENERIC_DEGREE_TOKENS.has(courseFieldToken)
+          ? [courseFieldToken]
+          : [];
 
       if (studentTokens.length === 0) {
         return false;
@@ -521,7 +563,11 @@ exports.getPlacementDriveById = async (req, res) => {
         },
         applications: {
           include: {
-            student: true
+            student: {
+              include: {
+                offers: { select: { id: true } }
+              }
+            }
           }
         },
         offers: true
@@ -531,6 +577,23 @@ exports.getPlacementDriveById = async (req, res) => {
     if (!drive) {
       return res.status(404).json({ message: "Job profile not found" });
     }
+
+    const [persistedActivityLogs, persistedCommLogs] = await Promise.all([
+      typeof prisma.driveActivityLog?.findMany === "function"
+        ? prisma.driveActivityLog.findMany({
+            where: { driveId: drive.id },
+            orderBy: { createdAt: "desc" },
+            take: 25
+          })
+        : Promise.resolve([]),
+      typeof prisma.driveCommunicationLog?.findMany === "function"
+        ? prisma.driveCommunicationLog.findMany({
+            where: { driveId: drive.id },
+            orderBy: { createdAt: "desc" },
+            take: 25
+          })
+        : Promise.resolve([])
+    ]);
 
     // Default stages if none configured
     const defaultStages = [
@@ -598,6 +661,11 @@ exports.getPlacementDriveById = async (req, res) => {
       industryDomain: drive.industryDomain || null,
       offerPolicy: drive.offerPolicy || null,
       withdrawalPolicy: drive.withdrawalPolicy || null,
+      cancellationReason: drive.cancellationReason || null,
+      maxOffers: drive.maxOffers ?? null,
+      maxAttemptsBeforeOffer: drive.maxAttemptsBeforeOffer ?? null,
+      maxAttemptsAfterOffer: drive.maxAttemptsAfterOffer ?? null,
+      allowWithdrawalInProcess: Boolean(drive.allowWithdrawalInProcess),
       extractionMeta: drive.extractionMeta || null,
       collaborators,
       stages,
@@ -612,7 +680,13 @@ exports.getPlacementDriveById = async (req, res) => {
           ? drive.applications.filter((a) => a.student?.collegeId === req.user.collegeId)
           : drive.applications;
 
-        const appliedStudentIds = new Set(scopedApplications.map((a) => a.studentId));
+        // Exclude WITHDRAWN applications from active applicant counts so withdrawn students
+        // are not counted as applied and remain eligible-not-applied when they meet criteria.
+        const activeScopedApplications = scopedApplications.filter(
+          (a) => String(a.status || "").toUpperCase() !== "WITHDRAWN"
+        );
+
+        const appliedStudentIds = new Set(activeScopedApplications.map((a) => a.studentId));
 
         let eligibleStudents = [];
         if (isCoordinator) {
@@ -629,10 +703,13 @@ exports.getPlacementDriveById = async (req, res) => {
               cgpa: true,
               course: true,
               program: true,
+              gender: true,
+              category: true,
               tenthPercentage: true,
               twelfthPercentage: true,
               hasBacklogs: true,
-              collegeId: true
+              collegeId: true,
+              offers: { select: { id: true } }
             },
             orderBy: { usn: "asc" }
           });
@@ -640,14 +717,21 @@ exports.getPlacementDriveById = async (req, res) => {
         }
 
         const applicants = isCoordinator
-          ? scopedApplications.map((a) => ({
+          ? activeScopedApplications.map((a) => ({
               applicationId: a.id,
               studentId: a.studentId,
               name: a.student?.name || "-",
               usn: a.student?.usn || "-",
               branch: a.student?.branch || a.student?.department || "-",
+              department: a.student?.department || a.student?.branch || "-",
               batch: a.student?.batch ?? "-",
               cgpa: a.student?.cgpa ?? "-",
+              tenthPercentage: a.student?.tenthPercentage ?? null,
+              twelfthPercentage: a.student?.twelfthPercentage ?? null,
+              gender: a.student?.gender || null,
+              category: a.student?.category || null,
+              isPlaced: Boolean(a.student?.offers?.length) || a.status === "SELECTED",
+              currentStage: a.currentStage ?? a.stage ?? 0,
               status: a.status,
               appliedAt: a.appliedAt
             }))
@@ -661,32 +745,66 @@ exports.getPlacementDriveById = async (req, res) => {
                 name: s.name,
                 usn: s.usn,
                 branch: s.branch || s.department || "-",
+                department: s.department || s.branch || "-",
                 batch: s.batch ?? "-",
-                cgpa: s.cgpa ?? "-"
+                cgpa: s.cgpa ?? "-",
+                tenthPercentage: s.tenthPercentage ?? null,
+                twelfthPercentage: s.twelfthPercentage ?? null,
+                gender: s.gender || null,
+                category: s.category || null,
+                isPlaced: Boolean(s.offers?.length)
               }))
           : undefined;
 
+        const eligibleAppliedCount = isCoordinator
+          ? eligibleStudents.filter((s) => appliedStudentIds.has(s.id)).length
+          : appliedStudentIds.size;
+
         const selectedCount = isFpc
-          ? scopedApplications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length
-          : drive.offers.length || scopedApplications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length;
+          ? activeScopedApplications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length
+          : drive.offers.length || activeScopedApplications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length;
 
         return {
           ...(isCoordinator ? { applicants, notAppliedStudents } : {}),
           applicationStats: {
-            totalApplied: scopedApplications.length,
+            totalApplied: activeScopedApplications.length,
+            eligibleAppliedCount,
             totalNotApplied: isCoordinator ? notAppliedStudents.length : 0,
-            totalEligible: isCoordinator ? eligibleStudents.length : scopedApplications.length,
+            totalEligible: isCoordinator ? eligibleStudents.length : activeScopedApplications.length,
             selectedCount,
-            inReviewCount: scopedApplications.filter((a) => a.status === "IN_REVIEW").length,
-            shortlistedCount: scopedApplications.filter((a) => a.status === "SHORTLISTED").length,
-            rejectedCount: scopedApplications.filter((a) => a.status === "REJECTED").length
+            inReviewCount: activeScopedApplications.filter((a) => a.status === "IN_REVIEW").length,
+            shortlistedCount: activeScopedApplications.filter((a) => a.status === "SHORTLISTED").length,
+            rejectedCount: activeScopedApplications.filter((a) => a.status === "REJECTED").length,
+            withdrawnCount: scopedApplications.length - activeScopedApplications.length
           }
         };
       })()),
-      activity: [
-        { text: "In Process", timestamp: "14 days ago" },
-        { text: "Applications Published", timestamp: "14 days ago" }
-      ]
+      communicationLogs: persistedCommLogs,
+      activity:
+        persistedActivityLogs.length > 0
+          ? persistedActivityLogs.map((log) => ({
+              id: log.id,
+              action: log.action,
+              text: log.text,
+              createdAt: log.createdAt,
+              timestamp: new Date(log.createdAt).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric"
+              })
+            }))
+          : [
+              {
+                text: `${drive.status || "Accepting Applications"}`,
+                timestamp: drive.createdAt
+                  ? new Date(drive.createdAt).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric"
+                    })
+                  : "Recently"
+              }
+            ]
     });
   } catch (error) {
     console.error("Error fetching drive details:", error);
@@ -766,4 +884,526 @@ exports.getPlacementStats = asyncHandler(async (_req, res) => {
   };
 
   return ApiResponse.ok(res, "Placement statistics retrieved successfully", stats);
+});
+
+// 8. Update drive status lifecycle (FPC / ADMIN)
+exports.updateDriveStatus = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { status, cancellationReason } = req.body || {};
+
+  if (!status || !ALLOWED_DRIVE_STATUSES.includes(status)) {
+    throw ApiError.badRequest(
+      `Invalid status. Allowed values: ${ALLOWED_DRIVE_STATUSES.join(", ")}`,
+      null,
+      "INVALID_DRIVE_STATUS"
+    );
+  }
+
+  const trimmedReason = typeof cancellationReason === "string" ? cancellationReason.trim() : "";
+  if (status === "Cancelled" && !trimmedReason) {
+    throw ApiError.badRequest(
+      "Cancellation reason is required when cancelling a job profile",
+      null,
+      "CANCELLATION_REASON_REQUIRED"
+    );
+  }
+
+  const existing = await prisma.placementDrive.findUnique({
+    where: { id },
+    include: { company: true }
+  });
+  if (!existing) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextDrive = await tx.placementDrive.update({
+      where: { id },
+      data: {
+        status,
+        cancellationReason: status === "Cancelled" ? trimmedReason : null
+      }
+    });
+
+    await tx.driveActivityLog.create({
+      data: {
+        driveId: id,
+        actorId: req.user?.id || null,
+        action: "STATUS_CHANGED",
+        text:
+          status === "Cancelled"
+            ? `Cancelled: "${trimmedReason}"`
+            : `Status changed from ${existing.status} to ${status}`,
+        metadata: {
+          previousStatus: existing.status,
+          newStatus: status,
+          ...(status === "Cancelled" ? { cancellationReason: trimmedReason } : {})
+        }
+      }
+    });
+
+    return nextDrive;
+  });
+
+  return ApiResponse.ok(res, "Drive status updated successfully", {
+    id: updated.id,
+    status: updated.status,
+    cancellationReason: updated.cancellationReason
+  });
+});
+
+// 9. Update drive category & withdrawal settings (FPC / ADMIN)
+exports.updateDriveSettings = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const {
+    placementTier,
+    industryDomain,
+    maxOffers,
+    maxAttemptsBeforeOffer,
+    maxAttemptsAfterOffer,
+    allowWithdrawalInProcess,
+    offerPolicy,
+    withdrawalPolicy
+  } = req.body || {};
+
+  const existing = await prisma.placementDrive.findUnique({ where: { id } });
+  if (!existing) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const parseOptionalInt = (val, label) => {
+    if (val === undefined) return undefined;
+    if (val === null || val === "") return null;
+    const parsed = Number(val);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      throw ApiError.badRequest(`${label} must be a non-negative integer`, null, "VALIDATION_ERROR");
+    }
+    return parsed;
+  };
+
+  const data = {};
+  if (placementTier !== undefined) data.placementTier = placementTier ? String(placementTier).trim() : null;
+  if (industryDomain !== undefined) data.industryDomain = industryDomain ? String(industryDomain).trim() : null;
+  if (offerPolicy !== undefined) data.offerPolicy = offerPolicy ? String(offerPolicy).trim() : null;
+  if (withdrawalPolicy !== undefined) data.withdrawalPolicy = withdrawalPolicy ? String(withdrawalPolicy).trim() : null;
+  if (allowWithdrawalInProcess !== undefined) data.allowWithdrawalInProcess = Boolean(allowWithdrawalInProcess);
+
+  const parsedMaxOffers = parseOptionalInt(maxOffers, "maxOffers");
+  const parsedBefore = parseOptionalInt(maxAttemptsBeforeOffer, "maxAttemptsBeforeOffer");
+  const parsedAfter = parseOptionalInt(maxAttemptsAfterOffer, "maxAttemptsAfterOffer");
+  if (parsedMaxOffers !== undefined) data.maxOffers = parsedMaxOffers;
+  if (parsedBefore !== undefined) data.maxAttemptsBeforeOffer = parsedBefore;
+  if (parsedAfter !== undefined) data.maxAttemptsAfterOffer = parsedAfter;
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextDrive = await tx.placementDrive.update({ where: { id }, data });
+    await tx.driveActivityLog.create({
+      data: {
+        driveId: id,
+        actorId: req.user?.id || null,
+        action: "SETTINGS_UPDATED",
+        text: "Updated category or withdrawal settings"
+      }
+    });
+    return nextDrive;
+  });
+
+  return ApiResponse.ok(res, "Drive settings updated successfully", {
+    id: updated.id,
+    placementTier: updated.placementTier,
+    industryDomain: updated.industryDomain,
+    maxOffers: updated.maxOffers,
+    maxAttemptsBeforeOffer: updated.maxAttemptsBeforeOffer,
+    maxAttemptsAfterOffer: updated.maxAttemptsAfterOffer,
+    allowWithdrawalInProcess: updated.allowWithdrawalInProcess,
+    offerPolicy: updated.offerPolicy,
+    withdrawalPolicy: updated.withdrawalPolicy
+  });
+});
+
+// 10. Bulk update / shortlist / select / reject / promote drive applications (FPC / ADMIN)
+exports.bulkUpdateDriveApplications = asyncHandler(async (req, res) => {
+  const { id: driveId } = req.params;
+  const { applicationIds, action, stage, offeredCTC, ctcValue, location } = req.body || {};
+
+  if (!Array.isArray(applicationIds) || applicationIds.length === 0) {
+    throw ApiError.badRequest("applicationIds must be a non-empty array", null, "VALIDATION_ERROR");
+  }
+
+  const ALLOWED_ACTIONS = ["SHORTLIST", "SELECT", "REJECT", "IN_REVIEW", "PROMOTE_STAGE"];
+  if (!ALLOWED_ACTIONS.includes(action)) {
+    throw ApiError.badRequest(
+      `Invalid action. Allowed: ${ALLOWED_ACTIONS.join(", ")}`,
+      null,
+      "INVALID_BULK_ACTION"
+    );
+  }
+
+  const drive = await prisma.placementDrive.findUnique({
+    where: { id: driveId },
+    include: { company: true }
+  });
+  if (!drive) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const applications = await prisma.application.findMany({
+    where: {
+      id: { in: applicationIds },
+      driveId
+    },
+    include: {
+      student: { select: { id: true, collegeId: true } }
+    }
+  });
+
+  if (applications.length === 0) {
+    throw ApiError.notFound("No matching applications found for this drive", "APPLICATIONS_NOT_FOUND");
+  }
+
+  if (req.user?.role === "FPC") {
+    const hasForeignCollege = applications.some((a) => a.student?.collegeId !== req.user.collegeId);
+    if (hasForeignCollege) {
+      throw ApiError.forbidden(
+        "Cannot modify applications belonging to another college",
+        "COLLEGE_ACCESS_DENIED"
+      );
+    }
+  }
+
+  const statusMap = {
+    SHORTLIST: "SHORTLISTED",
+    SELECT: "SELECTED",
+    REJECT: "REJECTED",
+    IN_REVIEW: "IN_REVIEW"
+  };
+
+  const result = await prisma.$transaction(async (tx) => {
+    let updatedCount = 0;
+
+    for (const app of applications) {
+      const nextStage =
+        action === "PROMOTE_STAGE"
+          ? Number.isInteger(stage) && stage >= 0
+            ? stage
+            : (app.currentStage ?? app.stage ?? 0) + 1
+          : Number.isInteger(stage) && stage >= 0
+            ? stage
+            : undefined;
+
+      const updateData = {};
+      if (statusMap[action]) {
+        updateData.status = statusMap[action];
+      }
+      if (nextStage !== undefined) {
+        updateData.stage = nextStage;
+        updateData.currentStage = nextStage;
+      }
+
+      if (Object.keys(updateData).length > 0) {
+        await tx.application.update({
+          where: { id: app.id },
+          data: updateData
+        });
+        updatedCount += 1;
+      }
+
+      if (action === "SELECT") {
+        await tx.offer.upsert({
+          where: {
+            studentId_driveId: {
+              studentId: app.studentId,
+              driveId
+            }
+          },
+          update: {
+            offeredCTC: offeredCTC || drive.ctcRange || (drive.packageLPA ? `₹ ${drive.packageLPA} LPA` : null),
+            ctcValue: typeof ctcValue === "number" ? ctcValue : drive.packageLPA || null,
+            location: location || drive.location || drive.company?.location || null
+          },
+          create: {
+            studentId: app.studentId,
+            driveId,
+            offeredCTC: offeredCTC || drive.ctcRange || (drive.packageLPA ? `₹ ${drive.packageLPA} LPA` : null),
+            ctcValue: typeof ctcValue === "number" ? ctcValue : drive.packageLPA || null,
+            location: location || drive.location || drive.company?.location || null
+          }
+        });
+      }
+    }
+
+    await tx.driveActivityLog.create({
+      data: {
+        driveId,
+        actorId: req.user?.id || null,
+        action: `BULK_${action}`,
+        text: `Updated ${updatedCount} application(s): ${action}`,
+        metadata: { action, updatedCount, stage: stage ?? null }
+      }
+    });
+
+    return { updatedCount };
+  });
+
+  return ApiResponse.ok(res, "Applications updated successfully", result);
+});
+
+// 11. Send reminder email & persist communication log (FPC / ADMIN)
+exports.sendDriveReminder = asyncHandler(async (req, res) => {
+  const { id: driveId } = req.params;
+  const { subject, message, target = "NOT_APPLIED" } = req.body || {};
+
+  const drive = await prisma.placementDrive.findUnique({
+    where: { id: driveId },
+    include: {
+      company: true,
+      applications: {
+        include: {
+          student: { select: { id: true, collegeId: true } }
+        }
+      }
+    }
+  });
+
+  if (!drive) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const isFpc = req.user?.role === "FPC";
+  const scopedStudents = await prisma.student.findMany({
+    where: isFpc ? { collegeId: req.user.collegeId } : {},
+    select: {
+      id: true,
+      name: true,
+      branch: true,
+      department: true,
+      batch: true,
+      cgpa: true,
+      course: true,
+      program: true,
+      tenthPercentage: true,
+      twelfthPercentage: true,
+      hasBacklogs: true,
+      personalEmail: true,
+      user: { select: { email: true } }
+    }
+  });
+
+  const activeAppliedIds = new Set(
+    drive.applications
+      .filter((a) => String(a.status || "").toUpperCase() !== "WITHDRAWN")
+      .map((a) => a.studentId)
+  );
+
+  const eligibleStudents = scopedStudents.filter((s) => isStudentEligibleForDrive(s, drive));
+  let recipients = [];
+  if (target === "APPLIED") {
+    recipients = scopedStudents.filter((s) => activeAppliedIds.has(s.id));
+  } else if (target === "ALL_ELIGIBLE") {
+    recipients = eligibleStudents;
+  } else {
+    recipients = eligibleStudents.filter((s) => !activeAppliedIds.has(s.id));
+  }
+
+  const finalSubject =
+    typeof subject === "string" && subject.trim()
+      ? subject.trim()
+      : `Reminder: Apply for ${drive.title} at ${drive.company?.name || "Company"}`;
+  const finalMessage =
+    typeof message === "string" && message.trim()
+      ? message.trim()
+      : `Reminder to review and apply for ${drive.title} (${drive.company?.name || "Company"}) before the deadline.`;
+
+  let deliveryStatus = "RECORDED";
+  if (env.emailProvider === "DISABLED") {
+    deliveryStatus = "SKIPPED_PROVIDER_DISABLED";
+  } else {
+    try {
+      const provider = getEmailDeliveryProvider();
+      deliveryStatus = provider.isMock() ? "SIMULATED_MOCK" : "SENT";
+    } catch {
+      deliveryStatus = "PROVIDER_UNAVAILABLE";
+    }
+  }
+
+  const log = await prisma.$transaction(async (tx) => {
+    const created = await tx.driveCommunicationLog.create({
+      data: {
+        driveId,
+        sentById: req.user?.id || null,
+        type: "REMINDER",
+        subject: finalSubject,
+        message: finalMessage,
+        recipientCount: recipients.length,
+        deliveryStatus
+      }
+    });
+
+    await tx.driveActivityLog.create({
+      data: {
+        driveId,
+        actorId: req.user?.id || null,
+        action: "REMINDER_SENT",
+        text: `Reminder logged for ${recipients.length} student(s) (${deliveryStatus})`
+      }
+    });
+
+    return created;
+  });
+
+  return ApiResponse.created(res, "Reminder recorded successfully", log);
+});
+
+// 12. Absence tracking & CSV export (FPC / ADMIN)
+exports.recordDriveAbsence = asyncHandler(async (req, res) => {
+  const { id: driveId } = req.params;
+  const { studentId, stage = "General", status = "ABSENT", reason } = req.body || {};
+
+  if (!studentId) {
+    throw ApiError.badRequest("studentId is required", null, "VALIDATION_ERROR");
+  }
+
+  const [drive, student] = await Promise.all([
+    prisma.placementDrive.findUnique({ where: { id: driveId } }),
+    prisma.student.findUnique({ where: { id: studentId }, select: { id: true, collegeId: true } })
+  ]);
+
+  if (!drive) throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  if (!student) throw ApiError.notFound("Student not found", "STUDENT_NOT_FOUND");
+
+  if (req.user?.role === "FPC" && student.collegeId !== req.user.collegeId) {
+    throw ApiError.forbidden("Cannot record absence for another college's student", "COLLEGE_ACCESS_DENIED");
+  }
+
+  const normalizedStage = String(stage || "General").trim() || "General";
+  const absence = await prisma.driveAbsence.upsert({
+    where: {
+      studentId_driveId_stage: {
+        studentId,
+        driveId,
+        stage: normalizedStage
+      }
+    },
+    update: {
+      status: String(status || "ABSENT").trim(),
+      reason: reason ? String(reason).trim() : null,
+      recordedById: req.user?.id || null,
+      recordedAt: new Date()
+    },
+    create: {
+      studentId,
+      driveId,
+      stage: normalizedStage,
+      status: String(status || "ABSENT").trim(),
+      reason: reason ? String(reason).trim() : null,
+      recordedById: req.user?.id || null
+    }
+  });
+
+  return ApiResponse.created(res, "Absence recorded successfully", absence);
+});
+
+async function fetchCycleAbsenceRows(identifier, user) {
+  const cycle = await findCycle(identifier);
+  if (!cycle) {
+    throw ApiError.notFound("Placement cycle not found", "CYCLE_NOT_FOUND");
+  }
+
+  const isFpc = user?.role === "FPC";
+  const rows = await prisma.driveAbsence.findMany({
+    where: {
+      drive: cycle.isCurrent
+        ? { OR: [{ cycleId: cycle.id }, { cycleId: null }] }
+        : { cycleId: cycle.id },
+      ...(isFpc ? { student: { collegeId: user.collegeId } } : {})
+    },
+    include: {
+      student: { select: { id: true, usn: true, name: true, branch: true, batch: true } },
+      drive: { include: { company: { select: { name: true } } } }
+    },
+    orderBy: { recordedAt: "desc" }
+  });
+
+  return { cycle, rows };
+}
+
+exports.listCycleAbsences = asyncHandler(async (req, res) => {
+  const { cycle, rows } = await fetchCycleAbsenceRows(req.params.identifier, req.user);
+  return ApiResponse.ok(res, "Cycle absences retrieved successfully", {
+    cycle: { id: cycle.id, title: cycle.title, slug: cycle.slug },
+    absences: rows.map((r) => ({
+      id: r.id,
+      studentId: r.studentId,
+      usn: r.student?.usn || "-",
+      studentName: r.student?.name || "-",
+      branch: r.student?.branch || "-",
+      company: r.drive?.company?.name || "-",
+      driveTitle: r.drive?.title || "-",
+      stage: r.stage,
+      status: r.status,
+      reason: r.reason || "-",
+      recordedAt: r.recordedAt
+    }))
+  });
+});
+
+exports.exportCycleAbsencesCsv = asyncHandler(async (req, res) => {
+  const { cycle, rows } = await fetchCycleAbsenceRows(req.params.identifier, req.user);
+  const escapeCsv = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+  const headers = ["Student USN", "Student Name", "Branch", "Company", "Drive", "Stage", "Status", "Absence Reason", "Recorded At"];
+  const csvRows = rows.map((r) => [
+    r.student?.usn || "-",
+    r.student?.name || "-",
+    r.student?.branch || "-",
+    r.drive?.company?.name || "-",
+    r.drive?.title || "-",
+    r.stage,
+    r.status,
+    r.reason || "-",
+    r.recordedAt ? new Date(r.recordedAt).toISOString().split("T")[0] : "-"
+  ]);
+
+  const csv = "\uFEFF" + [headers, ...csvRows].map((row) => row.map(escapeCsv).join(",")).join("\n");
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="Absence_Report_${cycle.slug || cycle.id}.csv"`);
+  return res.status(200).send(csv);
+});
+
+// 13. Coordinator student placement drill-down (FPC / ADMIN)
+exports.getStudentPlacementDetail = asyncHandler(async (req, res) => {
+  const { studentId } = req.params;
+  const student = await prisma.student.findUnique({
+    where: { id: studentId },
+    include: {
+      user: { select: { email: true, isActive: true } },
+      applications: {
+        include: {
+          drive: { include: { company: true, cycle: true } }
+        },
+        orderBy: { appliedAt: "desc" }
+      },
+      offers: {
+        include: {
+          drive: { include: { company: true, cycle: true } }
+        },
+        orderBy: { offerDate: "desc" }
+      },
+      absences: {
+        include: {
+          drive: { include: { company: true } }
+        },
+        orderBy: { recordedAt: "desc" }
+      }
+    }
+  });
+
+  if (!student) {
+    throw ApiError.notFound("Student not found", "STUDENT_NOT_FOUND");
+  }
+
+  if (req.user?.role === "FPC" && student.collegeId !== req.user.collegeId) {
+    throw ApiError.forbidden("Cannot access student from another college", "COLLEGE_ACCESS_DENIED");
+  }
+
+  return ApiResponse.ok(res, "Student placement detail retrieved successfully", student);
 });

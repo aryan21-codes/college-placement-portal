@@ -8,7 +8,11 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { getPlacementCycleById, getCycleDrives } from '../services/api';
+import {
+  getPlacementCycleById,
+  getCycleDrives,
+  downloadCycleAbsencesCsv,
+} from '../services/api';
 import CreateJobPostModal from '../components/jobs/CreateJobPostModal';
 import HelpWidget from '../components/common/HelpWidget';
 import './PlacementCycleDetails.css';
@@ -36,6 +40,8 @@ function PlacementCycleDetails() {
   const [error, setError] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 15;
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [successNotice, setSuccessNotice] = useState(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -103,18 +109,20 @@ function PlacementCycleDetails() {
     setRefreshTick((t) => t + 1);
   }
 
-  function handleDownloadAbsenceReport() {
-    const csvContent =
-      'data:text/csv;charset=utf-8,Student USN,Student Name,Drive,Status,Absence Reason\n' +
-      '1CR23IS101,AARAV SHARMA,BNP Paribas,Absent,Medical\n' +
-      '1CR23CS102,ANANYA REDDY,SalesCentri,Absent,Family Emergency\n';
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'Absence_Report_2026_27.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const totalPages = Math.max(1, Math.ceil(filteredDrives.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedDrives = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredDrives.slice(start, start + PAGE_SIZE);
+  }, [filteredDrives, safePage]);
+
+  async function handleDownloadAbsenceReport() {
+    try {
+      await downloadCycleAbsencesCsv(cycleId);
+    } catch (err) {
+      console.error(err);
+      setError(err.message || 'Failed to download absence report.');
+    }
   }
 
   function renderStatusBadge(status) {
@@ -202,7 +210,10 @@ function PlacementCycleDetails() {
                 <span className="filter-label">Status</span>
                 <select
                   value={selectedStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedStatus(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="cycle-status-select"
                   aria-label="Filter job posts by status"
                 >
@@ -221,7 +232,10 @@ function PlacementCycleDetails() {
                   type="text"
                   placeholder="Start typing..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="cycle-search-input"
                   aria-label="Search companies or job profiles"
                 />
@@ -306,7 +320,7 @@ function PlacementCycleDetails() {
                     </td>
                   </tr>
                 ) : (
-                  filteredDrives.map((drive) => (
+                  paginatedDrives.map((drive) => (
                     <tr
                       key={drive.id}
                       onClick={() => navigate(`/job-profile/${drive.id}`)}
@@ -330,6 +344,40 @@ function PlacementCycleDetails() {
                 )}
               </tbody>
             </table>
+
+            {!loading && filteredDrives.length > 0 && (
+              <div className="cycle-pagination-bar">
+                <span className="pagination-summary">
+                  Showing Page {safePage} of {totalPages} ({filteredDrives.length} records)
+                </span>
+                <div className="pagination-buttons">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  >
+                    &lt;
+                  </button>
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      className={pageNum === safePage ? 'active' : ''}
+                      onClick={() => setCurrentPage(pageNum)}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    &gt;
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </main>
       </div>

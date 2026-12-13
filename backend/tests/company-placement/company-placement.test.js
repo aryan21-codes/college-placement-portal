@@ -573,6 +573,343 @@ describe("Companies, Placements & Health Modules", () => {
       assert.strictEqual(studentRes.body.applicants, undefined);
       assert.strictEqual(studentRes.body.notAppliedStudents, undefined);
     });
+
+    it("normalizes '&' vs 'and' in course matching, ignores generic degree tokens, and excludes WITHDRAWN from active counts", async () => {
+      const fpcToken = mockAuth("FPC", { collegeId: COLLEGE_ID });
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({
+        id: "drive-counts-1",
+        title: "SDE",
+        status: "Accepting Applications",
+        minCGPA: 7.0,
+        tenthPercentage: null,
+        twelfthPercentage: null,
+        allowedBacklogs: 0,
+        eligibleBatch: "2027",
+        applicableCourses: ["B.E. Information Science & Engineering (ISE)"],
+        company: { id: "comp-1", name: "Acme" },
+        cycle: { id: "cycle-1", title: "2026-27", slug: "2026-27" },
+        attachments: [],
+        stages: [],
+        offers: [],
+        applications: [
+          {
+            id: "app-active",
+            studentId: "stu-ise-applied",
+            status: "APPLIED",
+            appliedAt: new Date(),
+            student: {
+              id: "stu-ise-applied",
+              name: "ISE Applied",
+              usn: "1CR23IS001",
+              branch: "Information Science and Engineering",
+              department: "Department of Engineering",
+              course: "B.E.",
+              batch: 2027,
+              cgpa: 8.4,
+              collegeId: COLLEGE_ID
+            }
+          },
+          {
+            id: "app-withdrawn",
+            studentId: "stu-ise-withdrawn",
+            status: "WITHDRAWN",
+            appliedAt: new Date(),
+            student: {
+              id: "stu-ise-withdrawn",
+              name: "ISE Withdrawn",
+              usn: "1CR23IS002",
+              branch: "Information Science and Engineering",
+              department: "Department of Engineering",
+              course: "B.E.",
+              batch: 2027,
+              cgpa: 8.1,
+              collegeId: COLLEGE_ID
+            }
+          }
+        ]
+      }));
+
+      stubMethod(prisma.student, "findMany", async () => [
+        {
+          id: "stu-ise-applied",
+          name: "ISE Applied",
+          usn: "1CR23IS001",
+          branch: "Information Science and Engineering",
+          department: "Department of Engineering",
+          course: "B.E.",
+          batch: 2027,
+          cgpa: 8.4,
+          hasBacklogs: false,
+          collegeId: COLLEGE_ID
+        },
+        {
+          id: "stu-ise-withdrawn",
+          name: "ISE Withdrawn",
+          usn: "1CR23IS002",
+          branch: "Information Science and Engineering",
+          department: "Department of Engineering",
+          course: "B.E.",
+          batch: 2027,
+          cgpa: 8.1,
+          hasBacklogs: false,
+          collegeId: COLLEGE_ID
+        },
+        {
+          id: "stu-cse-generic-be",
+          name: "CSE Student",
+          usn: "1CR23CS003",
+          branch: "CSE",
+          department: "Department of Engineering",
+          course: "B.E.",
+          batch: 2027,
+          cgpa: 9.0,
+          hasBacklogs: false,
+          collegeId: COLLEGE_ID
+        }
+      ]);
+
+      const res = await request(app)
+        .get("/api/placements/drives/drive-counts-1")
+        .set("Authorization", `Bearer ${fpcToken}`);
+
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.applicationStats.totalEligible, 2);
+      assert.strictEqual(res.body.applicationStats.totalApplied, 1);
+      assert.strictEqual(res.body.applicationStats.eligibleAppliedCount, 1);
+      assert.strictEqual(res.body.applicationStats.totalNotApplied, 1);
+      assert.strictEqual(res.body.applicationStats.withdrawnCount, 1);
+      assert.strictEqual(res.body.applicants.length, 1);
+      assert.strictEqual(res.body.applicants[0].studentId, "stu-ise-applied");
+      assert.strictEqual(res.body.notAppliedStudents.length, 1);
+      assert.strictEqual(res.body.notAppliedStudents[0].studentId, "stu-ise-withdrawn");
+    });
+
+    it("enforces role guards and cancellation reason on PATCH /api/placements/drives/:id/status", async () => {
+      const studentToken = mockAuth("STUDENT");
+
+      const forbiddenRes = await request(app)
+        .patch("/api/placements/drives/drive-1/status")
+        .set("Authorization", `Bearer ${studentToken}`)
+        .send({ status: "Completed" });
+      assert.strictEqual(forbiddenRes.status, 403);
+
+      restoreStubs();
+      const fpcToken = mockAuth("FPC");
+
+      const missingReasonRes = await request(app)
+        .patch("/api/placements/drives/drive-1/status")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({ status: "Cancelled" });
+      assert.strictEqual(missingReasonRes.status, 400);
+      assert.strictEqual(missingReasonRes.body.error.code, "CANCELLATION_REASON_REQUIRED");
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({
+        id: "drive-1",
+        status: "Accepting Applications",
+        company: { name: "Acme" }
+      }));
+      stubMethod(prisma, "$transaction", async (fn) => {
+        return fn({
+          placementDrive: {
+            update: async ({ data }) => ({ id: "drive-1", ...data })
+          },
+          driveActivityLog: {
+            create: async () => ({ id: "log-1" })
+          }
+        });
+      });
+
+      const okRes = await request(app)
+        .patch("/api/placements/drives/drive-1/status")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({ status: "Cancelled", cancellationReason: "Company withdrew" });
+
+      assert.strictEqual(okRes.status, 200);
+      assert.strictEqual(okRes.body.data.status, "Cancelled");
+      assert.strictEqual(okRes.body.data.cancellationReason, "Company withdrew");
+    });
+
+    it("updates category & withdrawal settings via PATCH /api/placements/drives/:id/settings", async () => {
+      const fpcToken = mockAuth("FPC", { collegeId: COLLEGE_ID });
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({ id: "drive-1" }));
+      stubMethod(prisma, "$transaction", async (fn) => {
+        return fn({
+          placementDrive: {
+            update: async ({ data }) => ({ id: "drive-1", ...data })
+          },
+          driveActivityLog: {
+            create: async () => ({ id: "log-2" })
+          }
+        });
+      });
+
+      const res = await request(app)
+        .patch("/api/placements/drives/drive-1/settings")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({
+          maxOffers: 1,
+          maxAttemptsBeforeOffer: 10,
+          allowWithdrawalInProcess: true
+        });
+
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.body.data.maxOffers, 1);
+      assert.strictEqual(res.body.data.maxAttemptsBeforeOffer, 10);
+      assert.strictEqual(res.body.data.allowWithdrawalInProcess, true);
+    });
+
+    it("blocks cross-college bulk updates for FPC and creates Offers when action is SELECT", async () => {
+      const fpcToken = mockAuth("FPC", { collegeId: COLLEGE_ID });
+      let offerUpserted = false;
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({
+        id: "drive-1",
+        packageLPA: 12,
+        ctcRange: "12 LPA",
+        location: "Bangalore",
+        company: { name: "Acme", location: "Bangalore" }
+      }));
+
+      stubMethod(prisma.application, "findMany", async () => [
+        {
+          id: "app-foreign",
+          studentId: "stu-foreign",
+          driveId: "drive-1",
+          student: { id: "stu-foreign", collegeId: "other-college-id" }
+        }
+      ]);
+
+      const crossRes = await request(app)
+        .patch("/api/placements/drives/drive-1/applications/bulk")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({ applicationIds: ["app-foreign"], action: "SHORTLIST" });
+      assert.strictEqual(crossRes.status, 403);
+
+      restoreStubs();
+      const fpcToken2 = mockAuth("FPC");
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({
+        id: "drive-1",
+        packageLPA: 12,
+        ctcRange: "12 LPA",
+        location: "Bangalore",
+        company: { name: "Acme", location: "Bangalore" }
+      }));
+      stubMethod(prisma.application, "findMany", async () => [
+        {
+          id: "app-1",
+          studentId: "stu-1",
+          driveId: "drive-1",
+          stage: 1,
+          currentStage: 1,
+          student: { id: "stu-1", collegeId: COLLEGE_ID }
+        }
+      ]);
+      stubMethod(prisma, "$transaction", async (fn) => {
+        return fn({
+          application: { update: async () => ({}) },
+          offer: {
+            upsert: async () => {
+              offerUpserted = true;
+              return {};
+            }
+          },
+          driveActivityLog: { create: async () => ({}) }
+        });
+      });
+
+      const okRes = await request(app)
+        .patch("/api/placements/drives/drive-1/applications/bulk")
+        .set("Authorization", `Bearer ${fpcToken2}`)
+        .send({ applicationIds: ["app-1"], action: "SELECT" });
+      assert.strictEqual(okRes.status, 200);
+      assert.strictEqual(okRes.body.data.updatedCount, 1);
+      assert.strictEqual(offerUpserted, true);
+    });
+
+    it("records drive reminder in communication log without crashing when email provider is disabled", async () => {
+      const fpcToken = mockAuth("FPC", { collegeId: COLLEGE_ID });
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({
+        id: "drive-1",
+        title: "SDE",
+        minCGPA: 7.0,
+        company: { name: "Acme" },
+        applications: []
+      }));
+      stubMethod(prisma.student, "findMany", async () => [
+        {
+          id: "stu-1",
+          name: "Student 1",
+          cgpa: 8.5,
+          branch: "CSE",
+          department: "CSE",
+          hasBacklogs: false
+        }
+      ]);
+      stubMethod(prisma, "$transaction", async (fn) => {
+        return fn({
+          driveCommunicationLog: {
+            create: async ({ data }) => ({ id: "comm-1", ...data })
+          },
+          driveActivityLog: { create: async () => ({}) }
+        });
+      });
+
+      const res = await request(app)
+        .post("/api/placements/drives/drive-1/reminders")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({ target: "NOT_APPLIED" });
+
+      assert.strictEqual(res.status, 201);
+      assert.strictEqual(res.body.data.recipientCount, 1);
+      assert.strictEqual(res.body.data.deliveryStatus, "SKIPPED_PROVIDER_DISABLED");
+    });
+
+    it("exports college-scoped absence CSV and enforces FPC college access on student drill-down", async () => {
+      const fpcToken = mockAuth("FPC", { collegeId: COLLEGE_ID });
+
+      stubMethod(prisma.placementCycle, "findFirst", async () => ({
+        id: "cycle-1",
+        title: "Cycle 2026-27",
+        slug: "2026-27",
+        isCurrent: true
+      }));
+      stubMethod(prisma.driveAbsence, "findMany", async () => [
+        {
+          id: "abs-1",
+          stage: "Online Test",
+          status: "ABSENT",
+          reason: "Medical",
+          recordedAt: new Date("2026-12-01T00:00:00Z"),
+          student: { usn: "1CR23CS001", name: "Test Student", branch: "CSE" },
+          drive: { title: "SDE", company: { name: "Acme" } }
+        }
+      ]);
+
+      const csvRes = await request(app)
+        .get("/api/placements/cycles/2026-27/absences/export")
+        .set("Authorization", `Bearer ${fpcToken}`);
+      assert.strictEqual(csvRes.status, 200);
+      assert.match(csvRes.text, /1CR23CS001/);
+      assert.match(csvRes.text, /Medical/);
+
+      restoreStubs();
+      const fpcToken2 = mockAuth("FPC");
+      stubMethod(prisma.student, "findUnique", async () => ({
+        id: "stu-other",
+        collegeId: "other-college",
+        applications: [],
+        offers: [],
+        absences: []
+      }));
+
+      const detailRes = await request(app)
+        .get("/api/placements/students/stu-other")
+        .set("Authorization", `Bearer ${fpcToken2}`);
+      assert.strictEqual(detailRes.status, 403);
+    });
   });
 
   describe("Health API", () => {

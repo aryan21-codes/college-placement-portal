@@ -20,8 +20,14 @@ const getMyApplications = asyncHandler(async (req, res) => {
   return ApiResponse.ok(res, "Applications retrieved successfully", applications);
 });
 
+const withdrawApplication = asyncHandler(async (req, res) => {
+  const updated = await applicationService.withdrawApplication(req.user, req.params.id);
+  return ApiResponse.ok(res, "Application withdrawn successfully", updated);
+});
+
 module.exports = {
   getDrives,
   createApplication,
-  getMyApplications
+  getMyApplications,
+  withdrawApplication
 };

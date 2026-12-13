@@ -6,7 +6,9 @@ import StudentTopbar from './components/layout/StudentTopbar';
 import PlacementCycles from './pages/PlacementCycles';
 import PlacementCycleDetails from './pages/PlacementCycleDetails';
 import JobProfileDetails from './pages/JobProfileDetails';
+import DriveApplicants from './pages/DriveApplicants';
 import StudentPlacementReport from './pages/StudentPlacementReport';
+import StudentDetailReport from './pages/StudentDetailReport';
 import StudentLogin from './features/auth/StudentLogin';
 import StudentDashboard from './features/dashboard/student/StudentDashboard';
 import StudentProfile from './features/profile/pages/StudentProfile';
@@ -212,6 +214,8 @@ function AppRoutes() {
         <Route path="/placement-cycle/:cycleId/report" element={<StudentPlacementReport />} />
         <Route path="/placement-report" element={<StudentPlacementReport />} />
         <Route path="/job-profile/:driveId" element={<JobProfileDetails />} />
+        <Route path="/job-profile/:driveId/applicants" element={<DriveApplicants />} />
+        <Route path="/students/:studentId" element={<StudentDetailReport />} />
       </Route>
 
       <Route path="*" element={<Navigate to={defaultRoute} replace />} />

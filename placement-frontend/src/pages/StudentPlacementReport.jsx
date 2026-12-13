@@ -40,6 +40,39 @@ function StudentPlacementReport() {
     return 'List of all Enrolled Students';
   }
 
+  function formatDob(dateValue) {
+    if (!dateValue) return '-';
+    const d = new Date(dateValue);
+    if (Number.isNaN(d.getTime())) return '-';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}/${d.getFullYear()}`;
+  }
+
+  function formatReportDateTime(dateValue) {
+    if (!dateValue) return '-';
+    const d = new Date(dateValue);
+    if (Number.isNaN(d.getTime())) return '-';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const year = d.getFullYear();
+    const mon = months[d.getMonth()];
+    const day = String(d.getDate()).padStart(2, '0');
+    let hours = d.getHours();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12 || 12;
+    const hh = String(hours).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${year} ${mon} ${day} ${hh}:${min} ${ampm}`;
+  }
+
+  function escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function handleDownloadExcel() {
     if (!reportData?.students) return;
     const headers = [
@@ -72,57 +105,105 @@ function StudentPlacementReport() {
       'Current Stage',
       'Application Status',
       'Attached Resume',
-      'Company',
-      'Job Title',
-      'Offered CTC',
-      'Location'
+      'Resume Link',
+      'Last Edited'
     ];
-    const rows = reportData.students.map((s, idx) => [
-      idx + 1,
-      `"${s.supersetId || '-'}"`,
-      `"${s.name}"`,
-      `"${s.rollNumber}"`,
-      `"${s.department || '-'}"`,
-      `"${s.course || '-'}"`,
-      `"${s.program || '-'}"`,
-      s.currentTerm || 7,
-      `"${s.mobile || '-'}"`,
-      `"${s.email || '-'}"`,
-      `"${s.gender || '-'}"`,
-      `"${s.dateOfBirth ? new Date(s.dateOfBirth).toLocaleDateString('en-GB') : '-'}"`,
-      `"${s.category || '-'}"`,
-      `"${s.currentAddress || '-'}"`,
-      `"${s.permanentAddress || '-'}"`,
-      s.cgpa || '-',
-      s.tenthPercentage || '-',
-      `"${s.tenthBoard || '-'}"`,
-      s.tenthYear || '-',
-      s.twelfthPercentage || '-',
-      `"${s.twelfthBoard || '-'}"`,
-      s.twelfthYear || '-',
-      `"${s.lateralEntry || 'NO'}"`,
-      `"${s.backlogs || 'NO'}"`,
-      `"${s.college || 'CITB_0'}"`,
-      `"${s.appliedAt ? new Date(s.appliedAt).toLocaleString() : '-'}"`,
-      s.currentStage ?? 0,
-      `"${s.applicationStatus || '-'}"`,
-      `"${s.resumeFileName || '-'}"`,
-      `"${s.company || '-'}"`,
-      `"${s.jobTitle || '-'}"`,
-      `"${s.offeredCTC || '-'}"`,
-      `"${s.location || '-'}"`
-    ]);
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join('\t'), ...rows.map((e) => e.join('\t'))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const titleText = `LIST OF APPLICANTS - ${getSectionTitle().toUpperCase()} (${(reportData?.cycle?.title || cycleId).toUpperCase()})`;
+    const generatedAt = formatReportDateTime(new Date());
+
+    const headerCells = headers
+      .map(
+        (h) =>
+          `<th style="background-color:#008080;color:#ffffff;font-weight:bold;border:1px solid #d1d5db;padding:6px 10px;text-align:left;white-space:nowrap;">${escapeHtml(h)}</th>`
+      )
+      .join('');
+
+    const bodyRows = reportData.students
+      .map((s, idx) => {
+        const safeResumeUrl =
+          s.resumeUrl && /^https?:\/\//i.test(String(s.resumeUrl).trim())
+            ? String(s.resumeUrl).trim()
+            : '';
+
+        const cells = [
+          idx + 1,
+          s.supersetId || '-',
+          s.name || '-',
+          s.rollNumber || '-',
+          s.department || '-',
+          s.course || '-',
+          s.program || '-',
+          s.currentTerm ?? 7,
+          s.mobile || '-',
+          s.email || '-',
+          s.gender || '-',
+          formatDob(s.dateOfBirth),
+          s.category || '-',
+          s.currentAddress || '-',
+          s.permanentAddress || '-',
+          s.cgpa ?? '-',
+          s.tenthPercentage ?? '-',
+          s.tenthBoard || '-',
+          s.tenthYear ?? '-',
+          s.twelfthPercentage ?? '-',
+          s.twelfthBoard || '-',
+          s.twelfthYear ?? '-',
+          s.lateralEntry || 'NO',
+          s.backlogs || 'NO',
+          s.college || 'CITB_0',
+          formatReportDateTime(s.appliedAt),
+          s.currentStage ?? 0,
+          s.applicationStatus || '-',
+          s.resumeFileName || '-',
+          safeResumeUrl ? { text: 'Link', href: safeResumeUrl } : '-',
+          formatReportDateTime(s.lastEdited || s.appliedAt)
+        ];
+
+        const tds = cells
+          .map((val) => {
+            if (val && typeof val === 'object' && val.href) {
+              return `<td style="border:1px solid #e5e7eb;padding:5px 8px;white-space:nowrap;"><a href="${escapeHtml(val.href)}">${escapeHtml(val.text)}</a></td>`;
+            }
+            return `<td style="border:1px solid #e5e7eb;padding:5px 8px;white-space:nowrap;">${escapeHtml(val)}</td>`;
+          })
+          .join('');
+
+        return `<tr>${tds}</tr>`;
+      })
+      .join('');
+
+    const html = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8" /></head>
+<body>
+  <table border="1" style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;">
+    <tr><td colspan="31">&nbsp;</td></tr>
+    <tr>
+      <td></td>
+      <td colspan="10" style="font-weight:bold;font-size:12pt;padding:6px 4px;">${escapeHtml(titleText)}</td>
+      <td colspan="20"></td>
+    </tr>
+    <tr><td colspan="31">&nbsp;</td></tr>
+    <tr>${headerCells}</tr>
+    ${bodyRows}
+    <tr><td colspan="31">&nbsp;</td></tr>
+    <tr><td colspan="31" style="font-size:10pt;color:#475569;">Generated at ${escapeHtml(generatedAt)}</td></tr>
+  </table>
+</body>
+</html>`;
+
+    const blob = new Blob(['\uFEFF', html], {
+      type: 'application/vnd.ms-excel;charset=utf-8;'
+    });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Student_Placement_Status_${currentTab}.xls`);
+    link.href = url;
+    link.download = `Student_Placement_Status_${currentTab}.xls`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   function handleDownloadPDF() {
@@ -229,7 +310,9 @@ function StudentPlacementReport() {
                 return (
                   <tr key={student.id} className="report-table-row">
                     <td className="td-student-name">
-                      <span className="student-blue-link">{student.name}</span>
+                      <Link to={`/students/${student.id}`} className="student-blue-link">
+                        {student.name}
+                      </Link>
                     </td>
                     <td className="td-roll-num">{student.rollNumber}</td>
                     <td className="td-company-name">

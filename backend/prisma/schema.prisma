@@ -252,6 +252,7 @@ model Student {
   skills                        StudentSkill[]
   languages                     StudentLanguage[]
   subjects                      StudentSubject[]
+  absences                      DriveAbsence[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -635,24 +636,77 @@ model PlacementDrive {
   requiredSkills       Json?
   perksAndBenefits     String?
   screeningQuestions   Json?
-  placementTier        String?
-  industryDomain       String?
-  offerPolicy          String?
-  withdrawalPolicy     String?
-  dateOfVisit          String?
-  collaborators        Json?
-  stages               Json?
-  extractionMeta       Json?
-  createdById          String?
+  placementTier            String?
+  industryDomain           String?
+  offerPolicy              String?
+  withdrawalPolicy         String?
+  cancellationReason       String?
+  maxOffers                Int?
+  maxAttemptsBeforeOffer   Int?
+  maxAttemptsAfterOffer    Int?
+  allowWithdrawalInProcess Boolean                 @default(false)
+  dateOfVisit              String?
+  collaborators            Json?
+  stages                   Json?
+  extractionMeta           Json?
+  createdById              String?
 
-  company      Company           @relation(fields: [companyId], references: [id])
-  cycle        PlacementCycle?   @relation(fields: [cycleId], references: [id])
-  applications Application[]
-  offers       Offer[]
-  attachments  DriveAttachment[]
+  company           Company                 @relation(fields: [companyId], references: [id])
+  cycle             PlacementCycle?         @relation(fields: [cycleId], references: [id])
+  applications      Application[]
+  offers            Offer[]
+  attachments       DriveAttachment[]
+  activityLogs      DriveActivityLog[]
+  communicationLogs DriveCommunicationLog[]
+  absences          DriveAbsence[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
+}
+
+model DriveActivityLog {
+  id        String         @id @default(uuid())
+  driveId   String
+  actorId   String?
+  action    String
+  text      String
+  metadata  Json?
+  createdAt DateTime       @default(now())
+  drive     PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@index([driveId, createdAt])
+}
+
+model DriveCommunicationLog {
+  id             String         @id @default(uuid())
+  driveId        String
+  sentById       String?
+  type           String         @default("REMINDER")
+  subject        String
+  message        String         @db.Text
+  recipientCount Int            @default(0)
+  deliveryStatus String         @default("RECORDED")
+  createdAt      DateTime       @default(now())
+  drive          PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@index([driveId, createdAt])
+}
+
+model DriveAbsence {
+  id           String         @id @default(uuid())
+  studentId    String
+  driveId      String
+  stage        String         @default("General")
+  status       String         @default("ABSENT")
+  reason       String?
+  recordedById String?
+  recordedAt   DateTime       @default(now())
+  student      Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  drive        PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, driveId, stage])
+  @@index([driveId])
+  @@index([studentId])
 }
 
 model DriveAttachment {

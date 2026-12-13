@@ -326,6 +326,47 @@ describe("Stage 3: Placement Drive & Application APIs (/api/applications)", () =
     });
   });
 
+  describe("POST /api/applications/:id/withdraw", () => {
+    it("blocks withdrawal when drive is In Process and allowWithdrawalInProcess is false", async () => {
+      const token = mockAuth("STUDENT");
+      stubMethod(prisma.application, "findUnique", async () => ({
+        id: "app-1",
+        studentId: STUDENT_ID,
+        status: "APPLIED",
+        drive: { status: "In Process", allowWithdrawalInProcess: false }
+      }));
+
+      const res = await request(app)
+        .post("/api/applications/app-1/withdraw")
+        .set("Authorization", `Bearer ${token}`);
+
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error.code, "WITHDRAWAL_NOT_ALLOWED");
+    });
+
+    it("allows withdrawal when allowWithdrawalInProcess is true", async () => {
+      const token = mockAuth("STUDENT");
+      stubMethod(prisma.application, "findUnique", async () => ({
+        id: "app-1",
+        studentId: STUDENT_ID,
+        status: "APPLIED",
+        drive: { status: "In Process", allowWithdrawalInProcess: true }
+      }));
+      stubMethod(prisma.application, "update", async ({ data }) => ({
+        id: "app-1",
+        studentId: STUDENT_ID,
+        status: data.status
+      }));
+
+      const res = await request(app)
+        .post("/api/applications/app-1/withdraw")
+        .set("Authorization", `Bearer ${token}`);
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.status, "WITHDRAWN");
+    });
+  });
+
   describe("GET /api/applications/me", () => {
     it("returns authenticated student's applications ordered by appliedAt desc", async () => {
       const token = mockAuth("STUDENT");

@@ -23,4 +23,7 @@ router.post(
 // Get my applications: student only
 router.get("/me", requireRoles("STUDENT"), applicationController.getMyApplications);
 
+// Withdraw own application: student only
+router.post("/:id/withdraw", requireRoles("STUDENT"), applicationController.withdrawApplication);
+
 module.exports = router;

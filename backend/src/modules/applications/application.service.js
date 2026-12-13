@@ -174,8 +174,56 @@ async function getMyApplications(actor, prisma = defaultPrisma) {
   return applications;
 }
 
+/**
+ * Withdraw an active application (student-only), enforcing drive.allowWithdrawalInProcess
+ * when the drive is already In Process or Closed/Completed.
+ */
+async function withdrawApplication(actor, applicationId, prisma = defaultPrisma) {
+  const studentId = actor?.studentId || actor?.student?.id;
+  if (!studentId || actor?.role !== "STUDENT") {
+    throw ApiError.forbidden("Only students can withdraw their applications", "STUDENT_REQUIRED");
+  }
+
+  const application = await prisma.application.findUnique({
+    where: { id: applicationId },
+    include: { drive: true }
+  });
+
+  if (!application || application.studentId !== studentId) {
+    throw ApiError.notFound("Application not found", "APPLICATION_NOT_FOUND");
+  }
+
+  if (application.status === "WITHDRAWN") {
+    throw ApiError.badRequest("Application is already withdrawn", null, "ALREADY_WITHDRAWN");
+  }
+
+  if (application.status === "SELECTED") {
+    throw ApiError.badRequest("Cannot withdraw a selected application", null, "WITHDRAWAL_NOT_ALLOWED");
+  }
+
+  const driveStatus = String(application.drive?.status || "").toLowerCase();
+  const isInProcessOrLater =
+    driveStatus.includes("in process") ||
+    driveStatus.includes("closed") ||
+    driveStatus.includes("completed");
+
+  if (isInProcessOrLater && !application.drive?.allowWithdrawalInProcess) {
+    throw ApiError.badRequest(
+      "Withdrawal is not allowed once the job profile is in process",
+      null,
+      "WITHDRAWAL_NOT_ALLOWED"
+    );
+  }
+
+  return prisma.application.update({
+    where: { id: applicationId },
+    data: { status: "WITHDRAWN" }
+  });
+}
+
 module.exports = {
   listAvailableDrives,
   applyToDrive,
-  getMyApplications
+  getMyApplications,
+  withdrawApplication
 };
