@@ -4,6 +4,10 @@ const ApiError = require("../utils/ApiError");
 const ApiResponse = require("../utils/ApiResponse");
 const asyncHandler = require("../utils/asyncHandler");
 const { getEmailDeliveryProvider } = require("../providers/notifications/email-delivery.provider");
+const {
+  normalizeTalentLensConfig,
+  computeTalentLensScore
+} = require("../utils/talentLens");
 
 const ALLOWED_DRIVE_STATUSES = [
   "Draft",
@@ -612,7 +616,10 @@ exports.getPlacementDriveById = async (req, res) => {
             student: {
               include: {
                 offers: { select: { id: true } },
-                user: { select: { isActive: true } }
+                user: { select: { isActive: true, email: true } },
+                skills: { select: { skillName: true, proficiency: true } },
+                subjects: { select: { subjectName: true } },
+                workExperiences: { select: { id: true } }
               }
             }
           }
@@ -750,6 +757,7 @@ exports.getPlacementDriveById = async (req, res) => {
       dateOfVisit: drive.dateOfVisit || null,
       jobProfileGroup: drive.jobProfileGroup || null,
       flexibleShortlistingMode: Boolean(drive.flexibleShortlistingMode),
+      talentLensConfig: normalizeTalentLensConfig(drive.talentLensConfig),
       jobType: drive.jobType || "Full Time",
       workMode: drive.workMode || null,
       jobSource: drive.jobSource || "Campus Placement",
@@ -793,6 +801,7 @@ exports.getPlacementDriveById = async (req, res) => {
         const appliedStudentIds = new Set(activeScopedApplications.map((a) => a.studentId));
 
         let eligibleStudents = [];
+        const talentLensConfig = normalizeTalentLensConfig(drive.talentLensConfig);
         if (isCoordinator) {
           const studentWhere = isFpc ? { collegeId: req.user.collegeId } : {};
           const scopedStudents = await prisma.student.findMany({
@@ -805,18 +814,37 @@ exports.getPlacementDriveById = async (req, res) => {
               department: true,
               batch: true,
               cgpa: true,
+              supersetId: true,
+              currentSemester: true,
+              phoneNumber: true,
+              personalEmail: true,
+              dateOfBirth: true,
               course: true,
               program: true,
               gender: true,
               category: true,
+              currentAddress: true,
+              permanentAddress: true,
               tenthPercentage: true,
+              tenthBoard: true,
+              tenthPassingYear: true,
               twelfthPercentage: true,
+              twelfthBoard: true,
+              twelfthPassingYear: true,
+              isLateralEntry: true,
               hasBacklogs: true,
+              collegeName: true,
+              updatedAt: true,
               trainingAttendance: true,
               classroomAttendance: true,
+              resumeFileName: true,
+              resumeUrl: true,
               collegeId: true,
               offers: { select: { id: true } },
-              user: { select: { isActive: true } }
+              user: { select: { isActive: true, email: true } },
+              skills: { select: { skillName: true, proficiency: true } },
+              subjects: { select: { subjectName: true } },
+              workExperiences: { select: { id: true } }
             },
             orderBy: { usn: "asc" }
           });
@@ -824,50 +852,123 @@ exports.getPlacementDriveById = async (req, res) => {
         }
 
         const applicants = isCoordinator
-          ? activeScopedApplications.map((a) => ({
-              applicationId: a.id,
-              studentId: a.studentId,
-              name: a.student?.name || "-",
-              usn: a.student?.usn || "-",
-              branch: a.student?.branch || a.student?.department || "-",
-              department: a.student?.department || a.student?.branch || "-",
-              batch: a.student?.batch ?? "-",
-              cgpa: a.student?.cgpa ?? "-",
-              tenthPercentage: a.student?.tenthPercentage ?? null,
-              twelfthPercentage: a.student?.twelfthPercentage ?? null,
-              gender: a.student?.gender || null,
-              category: a.student?.category || null,
-              trainingAttendance: a.student?.trainingAttendance ?? null,
-              classroomAttendance: a.student?.classroomAttendance ?? null,
-              isBlocked: a.student?.user?.isActive === false,
-              isPlaced: Boolean(a.student?.offers?.length) || a.status === "SELECTED",
-              currentStage: a.currentStage ?? a.stage ?? 0,
-              status: a.status,
-              appliedAt: a.appliedAt
-            }))
+          ? activeScopedApplications.map((a) => {
+              const scoreData = talentLensConfig.enabled
+                ? computeTalentLensScore(a.student, drive, talentLensConfig)
+                : {};
+              return {
+                applicationId: a.id,
+                studentId: a.studentId,
+                name: a.student?.name || "-",
+                usn: a.student?.usn || "-",
+                branch: a.student?.branch || a.student?.department || "-",
+                department: a.student?.department || a.student?.branch || "-",
+                course: a.student?.course || a.student?.branch || "-",
+                program: a.student?.program || "B.E.",
+                batch: a.student?.batch ?? "-",
+                cgpa: a.student?.cgpa ?? "-",
+                tenthPercentage: a.student?.tenthPercentage ?? null,
+                twelfthPercentage: a.student?.twelfthPercentage ?? null,
+                gender: a.student?.gender || null,
+                category: a.student?.category || null,
+                trainingAttendance: a.student?.trainingAttendance ?? null,
+                classroomAttendance: a.student?.classroomAttendance ?? null,
+                isBlocked: a.student?.user?.isActive === false,
+                isPlaced: Boolean(a.student?.offers?.length) || a.status === "SELECTED",
+                currentStage: a.currentStage ?? a.stage ?? 0,
+                status: a.status,
+                appliedAt: a.appliedAt,
+                supersetId: a.student?.supersetId || "-",
+                currentTerm: a.student?.currentSemester ?? 7,
+                mobile: a.student?.phoneNumber || "-",
+                email: a.student?.personalEmail || a.student?.user?.email || "-",
+                dateOfBirth: a.student?.dateOfBirth || null,
+                currentAddress: a.student?.currentAddress || "-",
+                permanentAddress: a.student?.permanentAddress || "-",
+                tenthBoard: a.student?.tenthBoard || "-",
+                tenthYear: a.student?.tenthPassingYear ?? "-",
+                twelfthBoard: a.student?.twelfthBoard || "-",
+                twelfthYear: a.student?.twelfthPassingYear ?? "-",
+                lateralEntry: a.student?.isLateralEntry ? "YES" : "NO",
+                backlogs: a.student?.hasBacklogs ? "YES" : "NO",
+                college: a.student?.collegeName || "CITB_0",
+                resumeFileName: a.resumeFileName || a.student?.resumeFileName || "-",
+                resumeUrl: a.student?.resumeUrl || null,
+                lastEdited: a.student?.updatedAt || a.appliedAt || null,
+                applicationStatus: a.status || "APPLIED",
+                ...scoreData
+              };
+            })
           : undefined;
 
         const notAppliedStudents = isCoordinator
           ? eligibleStudents
               .filter((s) => !appliedStudentIds.has(s.id))
-              .map((s) => ({
-                studentId: s.id,
-                name: s.name,
-                usn: s.usn,
-                branch: s.branch || s.department || "-",
-                department: s.department || s.branch || "-",
-                batch: s.batch ?? "-",
-                cgpa: s.cgpa ?? "-",
-                tenthPercentage: s.tenthPercentage ?? null,
-                twelfthPercentage: s.twelfthPercentage ?? null,
-                gender: s.gender || null,
-                category: s.category || null,
-                trainingAttendance: s.trainingAttendance ?? null,
-                classroomAttendance: s.classroomAttendance ?? null,
-                isBlocked: s.user?.isActive === false,
-                isPlaced: Boolean(s.offers?.length)
-              }))
+              .map((s) => {
+                const scoreData = talentLensConfig.enabled
+                  ? computeTalentLensScore(s, drive, talentLensConfig)
+                  : {};
+                return {
+                  studentId: s.id,
+                  name: s.name,
+                  usn: s.usn,
+                  branch: s.branch || s.department || "-",
+                  department: s.department || s.branch || "-",
+                  course: s.course || s.branch || "-",
+                  program: s.program || "B.E.",
+                  batch: s.batch ?? "-",
+                  cgpa: s.cgpa ?? "-",
+                  tenthPercentage: s.tenthPercentage ?? null,
+                  twelfthPercentage: s.twelfthPercentage ?? null,
+                  gender: s.gender || null,
+                  category: s.category || null,
+                  trainingAttendance: s.trainingAttendance ?? null,
+                  classroomAttendance: s.classroomAttendance ?? null,
+                  isBlocked: s.user?.isActive === false,
+                  isPlaced: Boolean(s.offers?.length),
+                  supersetId: s.supersetId || "-",
+                  currentTerm: s.currentSemester ?? 7,
+                  mobile: s.phoneNumber || "-",
+                  email: s.personalEmail || s.user?.email || "-",
+                  dateOfBirth: s.dateOfBirth || null,
+                  currentAddress: s.currentAddress || "-",
+                  permanentAddress: s.permanentAddress || "-",
+                  tenthBoard: s.tenthBoard || "-",
+                  tenthYear: s.tenthPassingYear ?? "-",
+                  twelfthBoard: s.twelfthBoard || "-",
+                  twelfthYear: s.twelfthPassingYear ?? "-",
+                  lateralEntry: s.isLateralEntry ? "YES" : "NO",
+                  backlogs: s.hasBacklogs ? "YES" : "NO",
+                  college: s.collegeName || "CITB_0",
+                  resumeFileName: s.resumeFileName || "-",
+                  resumeUrl: s.resumeUrl || null,
+                  lastEdited: s.updatedAt || null,
+                  applicationStatus: "NOT_APPLIED",
+                  appliedAt: null,
+                  currentStage: "-",
+                  ...scoreData
+                };
+              })
           : undefined;
+
+        let talentLensSummary;
+        if (isCoordinator && talentLensConfig.enabled) {
+          const allScored = [...(applicants || []), ...(notAppliedStudents || [])].filter(
+            (r) => typeof r.matchScore === "number"
+          );
+          const avg = allScored.length
+            ? Math.round(allScored.reduce((sum, r) => sum + r.matchScore, 0) / allScored.length)
+            : 0;
+          const top = allScored.length ? Math.max(...allScored.map((r) => r.matchScore)) : 0;
+          const qualified = allScored.filter((r) => r.meetsMatchThreshold).length;
+          talentLensSummary = {
+            enabled: true,
+            totalScored: allScored.length,
+            qualifiedCount: qualified,
+            averageScore: avg,
+            topScore: top
+          };
+        }
 
         const eligibleAppliedCount = isCoordinator
           ? eligibleStudents.filter((s) => appliedStudentIds.has(s.id)).length
@@ -878,7 +979,7 @@ exports.getPlacementDriveById = async (req, res) => {
           : drive.offers.length || activeScopedApplications.filter((a) => a.status === "SELECTED" || a.status === "SHORTLISTED").length;
 
         return {
-          ...(isCoordinator ? { applicants, notAppliedStudents } : {}),
+          ...(isCoordinator ? { applicants, notAppliedStudents, ...(talentLensSummary ? { talentLensSummary } : {}) } : {}),
           applicationStats: {
             totalApplied: activeScopedApplications.length,
             eligibleAppliedCount,
@@ -1659,5 +1760,52 @@ exports.updateDriveStages = asyncHandler(async (req, res) => {
   return ApiResponse.ok(res, "Hiring stages updated successfully", {
     id: updated.id,
     stages: updated.stages
+  });
+});
+
+// 17. Configure TalentLens Profile Match Scoring (FPC / ADMIN)
+exports.updateDriveTalentLens = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const existing = await prisma.placementDrive.findUnique({ where: { id } });
+  if (!existing) {
+    throw ApiError.notFound("Job profile not found", "DRIVE_NOT_FOUND");
+  }
+
+  const normalized = normalizeTalentLensConfig(req.body || {});
+  const totalWeight =
+    normalized.weights.skills +
+    normalized.weights.cgpa +
+    normalized.weights.academics +
+    normalized.weights.experience;
+
+  if (totalWeight <= 0) {
+    throw ApiError.badRequest(
+      "At least one TalentLens scoring weight must be greater than 0",
+      null,
+      "INVALID_TALENTLENS_WEIGHTS"
+    );
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const nextDrive = await tx.placementDrive.update({
+      where: { id },
+      data: { talentLensConfig: normalized }
+    });
+    await tx.driveActivityLog.create({
+      data: {
+        driveId: id,
+        actorId: req.user?.id || null,
+        action: "TALENTLENS_CONFIGURED",
+        text: normalized.enabled
+          ? `TalentLens Profile Match enabled (min ${normalized.minMatchScore}%)`
+          : "TalentLens Profile Match disabled"
+      }
+    });
+    return nextDrive;
+  });
+
+  return ApiResponse.ok(res, "TalentLens configuration updated successfully", {
+    id: updated.id,
+    talentLensConfig: updated.talentLensConfig
   });
 });

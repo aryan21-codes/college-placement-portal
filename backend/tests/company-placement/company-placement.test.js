@@ -994,6 +994,97 @@ describe("Companies, Placements & Health Modules", () => {
       assert.strictEqual(res.body.students[0].company, "Google");
       assert.strictEqual(res.body.students[0].offeredCTC, "₹ 25 LPA");
     });
+
+    it("configures TalentLens via PATCH /api/placements/drives/:id/talentlens and computes candidate match scores", async () => {
+      const fpcToken = mockAuth("FPC");
+
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({ id: "drive-tl-1" }));
+      const badRes = await request(app)
+        .patch("/api/placements/drives/drive-tl-1/talentlens")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({
+          enabled: true,
+          minMatchScore: 60,
+          weights: { skills: 0, cgpa: 0, academics: 0, experience: 0 }
+        });
+      assert.strictEqual(badRes.status, 400);
+      assert.strictEqual(badRes.body.error.code, "INVALID_TALENTLENS_WEIGHTS");
+
+      stubMethod(prisma, "$transaction", async (fn) =>
+        fn({
+          placementDrive: { update: async ({ data }) => ({ id: "drive-tl-1", ...data }) },
+          driveActivityLog: { create: async () => ({}) }
+        })
+      );
+
+      const configRes = await request(app)
+        .patch("/api/placements/drives/drive-tl-1/talentlens")
+        .set("Authorization", `Bearer ${fpcToken}`)
+        .send({
+          enabled: true,
+          minMatchScore: 65,
+          weights: { skills: 50, cgpa: 25, academics: 15, experience: 10 }
+        });
+      assert.strictEqual(configRes.status, 200);
+      assert.strictEqual(configRes.body.data.talentLensConfig.enabled, true);
+      assert.strictEqual(configRes.body.data.talentLensConfig.minMatchScore, 65);
+
+      restoreStubs();
+      const fpcToken2 = mockAuth("FPC");
+      stubMethod(prisma.placementDrive, "findUnique", async () => ({
+        id: "drive-tl-1",
+        title: "Full Stack Engineer",
+        status: "Accepting Applications",
+        minCGPA: 7.0,
+        requiredSkills: ["React", "Node.js", "PostgreSQL"],
+        talentLensConfig: {
+          enabled: true,
+          minMatchScore: 65,
+          weights: { skills: 50, cgpa: 25, academics: 15, experience: 10 }
+        },
+        company: { id: "comp-1", name: "Acme" },
+        cycle: { id: "cycle-1", title: "2026-27", slug: "2026-27" },
+        attachments: [],
+        stages: [],
+        offers: [],
+        applications: [
+          {
+            id: "app-tl-1",
+            studentId: "stu-tl-1",
+            status: "APPLIED",
+            appliedAt: new Date(),
+            student: {
+              id: "stu-tl-1",
+              name: "Strong Match",
+              usn: "1CR23CS001",
+              branch: "CSE",
+              batch: 2027,
+              cgpa: 9.0,
+              tenthPercentage: 92,
+              twelfthPercentage: 90,
+              hasBacklogs: false,
+              resumeFileName: "resume.pdf",
+              collegeId: COLLEGE_ID,
+              skills: [{ skillName: "React" }, { skillName: "Node.js" }, { skillName: "PostgreSQL" }],
+              subjects: [],
+              workExperiences: [{ id: "exp-1" }]
+            }
+          }
+        ]
+      }));
+      stubMethod(prisma.student, "findMany", async () => []);
+
+      const driveRes = await request(app)
+        .get("/api/placements/drives/drive-tl-1")
+        .set("Authorization", `Bearer ${fpcToken2}`);
+
+      assert.strictEqual(driveRes.status, 200);
+      assert.strictEqual(driveRes.body.talentLensSummary.enabled, true);
+      assert.strictEqual(driveRes.body.talentLensSummary.qualifiedCount, 1);
+      assert.strictEqual(driveRes.body.applicants[0].meetsMatchThreshold, true);
+      assert.deepStrictEqual(driveRes.body.applicants[0].matchedSkills, ["React", "Node.js", "PostgreSQL"]);
+      assert.ok(driveRes.body.applicants[0].matchScore >= 85);
+    });
   });
 
   describe("Health API", () => {

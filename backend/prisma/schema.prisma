@@ -649,6 +649,7 @@ model PlacementDrive {
   allowWithdrawalInProcess Boolean                 @default(false)
   jobProfileGroup          String?
   flexibleShortlistingMode Boolean                 @default(false)
+  talentLensConfig         Json?
   dateOfVisit              String?
   collaborators            Json?
   stages                   Json?

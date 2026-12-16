@@ -20,7 +20,8 @@ const {
   getStudentPlacementDetail,
   updateDriveProfile,
   updateDriveQuestions,
-  updateDriveStages
+  updateDriveStages,
+  updateDriveTalentLens
 } = require("../controllers/placement.controller");
 
 const router = express.Router();
@@ -45,6 +46,7 @@ router.patch("/drives/:id/settings", requireRoles("FPC", "ADMIN"), updateDriveSe
 router.patch("/drives/:id/profile", requireRoles("FPC", "ADMIN"), updateDriveProfile);
 router.patch("/drives/:id/questions", requireRoles("FPC", "ADMIN"), updateDriveQuestions);
 router.patch("/drives/:id/stages", requireRoles("FPC", "ADMIN"), updateDriveStages);
+router.patch("/drives/:id/talentlens", requireRoles("FPC", "ADMIN"), updateDriveTalentLens);
 router.patch("/drives/:id/applications/bulk", requireRoles("FPC", "ADMIN"), bulkUpdateDriveApplications);
 router.post("/drives/:id/reminders", requireRoles("FPC", "ADMIN"), sendDriveReminder);
 router.post("/drives/:id/absences", requireRoles("FPC", "ADMIN"), recordDriveAbsence);

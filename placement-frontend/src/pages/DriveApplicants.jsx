@@ -6,6 +6,7 @@ import {
   bulkUpdateDriveApplications,
   recordDriveAbsence,
 } from '../services/api';
+import { downloadApplicantReport } from '../utils/applicantReportExport';
 import './DriveApplicants.css';
 
 function DriveApplicants() {
@@ -33,6 +34,7 @@ function DriveApplicants() {
   const [blockedFilter, setBlockedFilter] = useState('All');
   const [minTrainingAttendance, setMinTrainingAttendance] = useState('');
   const [minClassroomAttendance, setMinClassroomAttendance] = useState('');
+  const [minMatchScore, setMinMatchScore] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [stageFilter, setStageFilter] = useState(initialStage);
   const [sortBy, setSortBy] = useState('default');
@@ -63,6 +65,8 @@ function DriveApplicants() {
   const applicants = useMemo(() => drive?.applicants || [], [drive]);
   const notApplied = useMemo(() => drive?.notAppliedStudents || [], [drive]);
   const stats = drive?.applicationStats || {};
+  const talentLensEnabled = Boolean(drive?.talentLensConfig?.enabled);
+  const talentLensMin = drive?.talentLensConfig?.minMatchScore ?? 50;
 
   const filterOptions = useMemo(() => {
     const allRows = [...applicants, ...notApplied];
@@ -81,6 +85,7 @@ function DriveApplicants() {
       const twelfthThreshold = minTwelfth !== '' ? Number(minTwelfth) : null;
       const trainingThreshold = minTrainingAttendance !== '' ? Number(minTrainingAttendance) : null;
       const classroomThreshold = minClassroomAttendance !== '' ? Number(minClassroomAttendance) : null;
+      const matchThreshold = minMatchScore !== '' ? Number(minMatchScore) : null;
 
       let result = rows.filter((row) => {
         if (q) {
@@ -113,6 +118,9 @@ function DriveApplicants() {
         if (classroomThreshold !== null && !Number.isNaN(classroomThreshold)) {
           if (typeof row.classroomAttendance !== 'number' || row.classroomAttendance < classroomThreshold) return false;
         }
+        if (matchThreshold !== null && !Number.isNaN(matchThreshold)) {
+          if (typeof row.matchScore !== 'number' || row.matchScore < matchThreshold) return false;
+        }
 
         if (isAppliedList) {
           if (statusFilter !== 'All' && row.status !== statusFilter) return false;
@@ -125,6 +133,8 @@ function DriveApplicants() {
         result = [...result].sort((a, b) => String(a.name).localeCompare(String(b.name)));
       } else if (sortBy === 'cgpa_desc') {
         result = [...result].sort((a, b) => (Number(b.cgpa) || 0) - (Number(a.cgpa) || 0));
+      } else if (sortBy === 'match_desc') {
+        result = [...result].sort((a, b) => (Number(b.matchScore) || 0) - (Number(a.matchScore) || 0));
       } else if (sortBy === 'applied_desc' && isAppliedList) {
         result = [...result].sort(
           (a, b) => new Date(b.appliedAt || 0).getTime() - new Date(a.appliedAt || 0).getTime()
@@ -146,6 +156,7 @@ function DriveApplicants() {
       minTwelfth,
       minTrainingAttendance,
       minClassroomAttendance,
+      minMatchScore,
       statusFilter,
       stageFilter,
       sortBy,
@@ -213,41 +224,14 @@ function DriveApplicants() {
   }
 
   function handleExportCsv() {
-    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-    const headers = ['State', 'Name', 'USN', 'Branch', 'Batch', 'CGPA', 'Status', 'Stage'];
-    const rows =
-      activeTab === 'applied'
-        ? filteredApplicants.map((a) => [
-            'Applied',
-            a.name,
-            a.usn,
-            a.branch,
-            a.batch,
-            a.cgpa,
-            a.status,
-            a.currentStage ?? 0,
-          ])
-        : filteredNotApplied.map((s) => [
-            'Eligible - Not Applied',
-            s.name,
-            s.usn,
-            s.branch,
-            s.batch,
-            s.cgpa,
-            'NOT_APPLIED',
-            '-',
-          ]);
-
-    const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(escapeCsv).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${(drive?.company?.name || 'drive').replace(/[^a-z0-9]+/gi, '_')}_${activeTab}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const rows = activeTab === 'applied' ? filteredApplicants : filteredNotApplied;
+    const safeCompany = (drive?.company?.name || 'company').replace(/[^a-z0-9]+/gi, '_');
+    const safeTitle = (drive?.title || 'drive').replace(/[^a-z0-9]+/gi, '_');
+    const cycleTitle = drive?.cycle?.title || 'Campus Placement';
+    downloadApplicantReport(rows, {
+      title: `LIST OF APPLICANTS FOR ${drive?.title || 'JOB PROFILE'} AT ${drive?.company?.name || 'COMPANY'} ${cycleTitle}`,
+      filename: `${safeCompany}_${safeTitle}_${activeTab}_applicant_report.xls`,
+    });
   }
 
   function clearFilters() {
@@ -258,6 +242,7 @@ function DriveApplicants() {
     setMinTwelfth('');
     setMinTrainingAttendance('');
     setMinClassroomAttendance('');
+    setMinMatchScore('');
     setBatchFilter('All');
     setCategoryFilter('All');
     setGenderFilter('All');
@@ -382,14 +367,14 @@ function DriveApplicants() {
                     handleExportCsv();
                   }}
                 >
-                  Export Filtered CSV
+                  Export Filtered Excel
                 </button>
               </div>
             )}
           </div>
           <button type="button" className="applicants-btn-secondary" onClick={handleExportCsv}>
             <Download size={15} />
-            <span>Export CSV</span>
+            <span>Export Excel</span>
           </button>
         </div>
       </div>
@@ -532,6 +517,20 @@ function DriveApplicants() {
               <option value="Blocked">Blocked</option>
             </select>
           </label>
+
+          {talentLensEnabled && (
+            <label className="filter-field">
+              <span>Min Match Score (%)</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                placeholder={`e.g. ${talentLensMin}`}
+                value={minMatchScore}
+                onChange={(e) => setMinMatchScore(e.target.value)}
+              />
+            </label>
+          )}
         </aside>
 
         <main className="applicants-main-panel">
@@ -585,6 +584,7 @@ function DriveApplicants() {
                 <option value="default">Default order</option>
                 <option value="name">Name (A-Z)</option>
                 <option value="cgpa_desc">CGPA (High-Low)</option>
+                {talentLensEnabled && <option value="match_desc">Match Score (High-Low)</option>}
                 {activeTab === 'applied' && <option value="applied_desc">Newest Applied</option>}
               </select>
             </div>
@@ -640,6 +640,7 @@ function DriveApplicants() {
                       <th>Branch</th>
                       <th>Batch</th>
                       <th>CGPA</th>
+                      {talentLensEnabled && <th>Match Score</th>}
                       <th>Stage</th>
                       <th>Status</th>
                       <th>Actions</th>
@@ -664,6 +665,22 @@ function DriveApplicants() {
                         <td>{a.branch}</td>
                         <td>{a.batch ?? '-'}</td>
                         <td>{a.cgpa ?? '-'}</td>
+                        {talentLensEnabled && (
+                          <td>
+                            <span
+                              className={`match-score-pill ${
+                                (a.matchScore ?? 0) >= 75
+                                  ? 'match-high'
+                                  : (a.matchScore ?? 0) >= talentLensMin
+                                    ? 'match-ok'
+                                    : 'match-low'
+                              }`}
+                              title={`Matched: ${(a.matchedSkills || []).join(', ') || 'None'} | Missing: ${(a.missingSkills || []).join(', ') || 'None'}`}
+                            >
+                              {a.matchScore ?? 0}%
+                            </span>
+                          </td>
+                        )}
                         <td>Stage {a.currentStage ?? 0}</td>
                         <td>
                           <span className={`app-status-pill status-${String(a.status || '').toLowerCase()}`}>
@@ -692,14 +709,15 @@ function DriveApplicants() {
             ) : (
               <table className="applicants-data-table">
                 <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>USN</th>
-                    <th>Branch</th>
-                    <th>Batch</th>
-                    <th>CGPA</th>
-                    <th>Placed</th>
-                  </tr>
+                    <tr>
+                      <th>Name</th>
+                      <th>USN</th>
+                      <th>Branch</th>
+                      <th>Batch</th>
+                      <th>CGPA</th>
+                      {talentLensEnabled && <th>Match Score</th>}
+                      <th>Placed</th>
+                    </tr>
                 </thead>
                 <tbody>
                   {filteredNotApplied.map((s) => (
@@ -713,6 +731,22 @@ function DriveApplicants() {
                       <td>{s.branch}</td>
                       <td>{s.batch ?? '-'}</td>
                       <td>{s.cgpa ?? '-'}</td>
+                      {talentLensEnabled && (
+                        <td>
+                          <span
+                            className={`match-score-pill ${
+                              (s.matchScore ?? 0) >= 75
+                                ? 'match-high'
+                                : (s.matchScore ?? 0) >= talentLensMin
+                                  ? 'match-ok'
+                                  : 'match-low'
+                            }`}
+                            title={`Matched: ${(s.matchedSkills || []).join(', ') || 'None'} | Missing: ${(s.missingSkills || []).join(', ') || 'None'}`}
+                          >
+                            {s.matchScore ?? 0}%
+                          </span>
+                        </td>
+                      )}
                       <td>{s.isPlaced ? 'Yes' : 'No'}</td>
                     </tr>
                   ))}

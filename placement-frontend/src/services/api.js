@@ -169,3 +169,9 @@ export const updateDriveStages = (driveId, stages) =>
     method: 'PATCH',
     body: JSON.stringify({ stages }),
   });
+
+export const updateDriveTalentLens = (driveId, config) =>
+  apiRequest(`/placements/drives/${driveId}/talentlens`, {
+    method: 'PATCH',
+    body: JSON.stringify(config),
+  });

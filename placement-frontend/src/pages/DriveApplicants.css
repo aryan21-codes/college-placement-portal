@@ -375,3 +375,27 @@
   color: #94A3B8;
   cursor: not-allowed;
 }
+
+.match-score-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: help;
+}
+
+.match-score-pill.match-high {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.match-score-pill.match-ok {
+  background: #DBEAFE;
+  color: #1D4ED8;
+}
+
+.match-score-pill.match-low {
+  background: #FEF3C7;
+  color: #B45309;
+}

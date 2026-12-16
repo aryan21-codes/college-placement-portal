@@ -31,9 +31,11 @@ import {
   updateDriveProfile,
   updateDriveQuestions,
   updateDriveStages,
+  updateDriveTalentLens,
   sendDriveReminder,
 } from '../services/api';
 import HelpWidget from '../components/common/HelpWidget';
+import { downloadApplicantReport } from '../utils/applicantReportExport';
 import './JobProfileDetails.css';
 
 const SECTIONS = [
@@ -96,6 +98,15 @@ function JobProfileDetails() {
   const [editingStages, setEditingStages] = useState(false);
   const [stagesDraft, setStagesDraft] = useState([]);
 
+  // TalentLens configuration state
+  const [editingTalentLens, setEditingTalentLens] = useState(false);
+  const [tlEnabled, setTlEnabled] = useState(false);
+  const [tlMinScore, setTlMinScore] = useState(50);
+  const [tlSkillsWeight, setTlSkillsWeight] = useState(45);
+  const [tlCgpaWeight, setTlCgpaWeight] = useState(25);
+  const [tlAcademicsWeight, setTlAcademicsWeight] = useState(15);
+  const [tlExperienceWeight, setTlExperienceWeight] = useState(15);
+
   const sectionRefs = useRef({});
 
   const applicants = profile?.applicants || [];
@@ -134,6 +145,13 @@ function JobProfileDetails() {
     setJobGroupDraft(data?.jobProfileGroup || '');
     setFlexibleModeDraft(Boolean(data?.flexibleShortlistingMode));
     setStagesDraft(Array.isArray(data?.stages) ? data.stages.map((s) => ({ ...s })) : []);
+    const tl = data?.talentLensConfig || {};
+    setTlEnabled(Boolean(tl.enabled));
+    setTlMinScore(tl.minMatchScore ?? 50);
+    setTlSkillsWeight(tl.weights?.skills ?? 45);
+    setTlCgpaWeight(tl.weights?.cgpa ?? 25);
+    setTlAcademicsWeight(tl.weights?.academics ?? 15);
+    setTlExperienceWeight(tl.weights?.experience ?? 15);
   }
 
   useEffect(() => {
@@ -217,53 +235,13 @@ function JobProfileDetails() {
   }
 
   const handleDownloadApplicantsCsv = () => {
-    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-    const headers = [
-      'Application State',
-      'Name',
-      'USN',
-      'Branch',
-      'Batch',
-      'CGPA',
-      'Status',
-      'Applied Date',
-    ];
-    const rows = [
-      ...applicants.map((a) => [
-        'Applied',
-        a.name || '',
-        a.usn || '',
-        a.branch || '',
-        a.batch ?? '',
-        a.cgpa ?? '',
-        a.status || 'APPLIED',
-        a.appliedAt ? new Date(a.appliedAt).toISOString().split('T')[0] : '',
-      ]),
-      ...notAppliedStudents.map((s) => [
-        'Eligible - Not Applied',
-        s.name || '',
-        s.usn || '',
-        s.branch || '',
-        s.batch ?? '',
-        s.cgpa ?? '',
-        'NOT_APPLIED',
-        '',
-      ]),
-    ];
-    const csvContent =
-      '\uFEFF' +
-      [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
     const safeCompany = (profile?.company?.name || 'company').replace(/[^a-z0-9]+/gi, '_');
     const safeTitle = (profile?.title || 'drive').replace(/[^a-z0-9]+/gi, '_');
-    link.href = url;
-    link.download = `${safeCompany}_${safeTitle}_applicants_report.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const cycleTitle = profile?.cycle?.title || 'Campus Placement';
+    downloadApplicantReport([...applicants, ...notAppliedStudents], {
+      title: `LIST OF APPLICANTS FOR ${profile?.title || 'JOB PROFILE'} AT ${profile?.company?.name || 'COMPANY'} ${cycleTitle}`,
+      filename: `${safeCompany}_${safeTitle}_applicants_report.xls`,
+    });
   };
 
   function handleCopyLink() {
@@ -418,6 +396,35 @@ function JobProfileDetails() {
       setActionNotice('Hiring workflow stages updated.');
     } catch (err) {
       setError(err.message || 'Unable to update stages.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleSaveTalentLens(e) {
+    e.preventDefault();
+    if (actionBusy) return;
+    setActionBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      await updateDriveTalentLens(driveId, {
+        enabled: tlEnabled,
+        minMatchScore: Number(tlMinScore) || 0,
+        weights: {
+          skills: Number(tlSkillsWeight) || 0,
+          cgpa: Number(tlCgpaWeight) || 0,
+          academics: Number(tlAcademicsWeight) || 0,
+          experience: Number(tlExperienceWeight) || 0,
+        },
+      });
+      await refreshDrive();
+      setEditingTalentLens(false);
+      setActionNotice(
+        tlEnabled ? 'TalentLens Profile Match enabled and scores updated.' : 'TalentLens Profile Match disabled.'
+      );
+    } catch (err) {
+      setError(err.message || 'Unable to save TalentLens configuration.');
     } finally {
       setActionBusy(false);
     }
@@ -855,22 +862,121 @@ function JobProfileDetails() {
               }}
               className="tab-pane-content anchor-section"
             >
-              <h3>TalentLens Assessment</h3>
-              <div className="assessment-card">
-                <div className="assessment-header">
-                  <strong>Standard Cognitive &amp; Technical Battery</strong>
-                  <span className="status-badge status-completed">Configured</span>
-                </div>
-                <p className="assessment-meta">
-                  Duration: 90 Minutes &bull; Platform: TalentLens Assessment Engine
-                </p>
-                <ul className="assessment-list">
-                  <li>Quantitative Aptitude &amp; Logical Reasoning (30 questions)</li>
-                  <li>Technical &amp; Core Computer Science (30 questions)</li>
-                  <li>Hands-on Coding Problems: 2 challenges (Data Structures &amp; Algorithms)</li>
-                </ul>
-                <p className="note-text">Shortlisting Cut-off Percentile: 75% aggregate.</p>
+              <div className="section-header-with-action">
+                <h3>TalentLens Profile Match Configuration</h3>
+                <button
+                  type="button"
+                  className="inline-edit-btn"
+                  onClick={() => setEditingTalentLens((v) => !v)}
+                >
+                  <Pencil size={13} />
+                  <span>{editingTalentLens ? 'Cancel' : 'Configure'}</span>
+                </button>
               </div>
+
+              {editingTalentLens ? (
+                <form className="settings-form-card" onSubmit={handleSaveTalentLens}>
+                  <label className="withdrawal-toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={tlEnabled}
+                      onChange={(e) => setTlEnabled(e.target.checked)}
+                    />
+                    <span>Enable automated TalentLens profile &amp; resume match scoring</span>
+                  </label>
+                  <div className="settings-inputs-grid">
+                    <label>
+                      <span>Min Match Score (%)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={tlMinScore}
+                        onChange={(e) => setTlMinScore(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Skills Weight</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={tlSkillsWeight}
+                        onChange={(e) => setTlSkillsWeight(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>CGPA Weight</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={tlCgpaWeight}
+                        onChange={(e) => setTlCgpaWeight(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Academics Weight</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={tlAcademicsWeight}
+                        onChange={(e) => setTlAcademicsWeight(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Experience Weight</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={tlExperienceWeight}
+                        onChange={(e) => setTlExperienceWeight(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" className="save-settings-btn" disabled={actionBusy}>
+                    Save TalentLens Config
+                  </button>
+                </form>
+              ) : profile.talentLensConfig?.enabled ? (
+                <div className="assessment-card">
+                  <div className="assessment-header">
+                    <strong>Automated Profile Match Scoring</strong>
+                    <span className="status-badge status-completed">Enabled</span>
+                  </div>
+                  <p className="assessment-meta">
+                    Minimum Threshold: <strong>{profile.talentLensConfig.minMatchScore}%</strong> &bull; Weights:
+                    Skills {profile.talentLensConfig.weights?.skills ?? 45}, CGPA{' '}
+                    {profile.talentLensConfig.weights?.cgpa ?? 25}, Academics{' '}
+                    {profile.talentLensConfig.weights?.academics ?? 15}, Experience{' '}
+                    {profile.talentLensConfig.weights?.experience ?? 15}
+                  </p>
+                  {profile.talentLensSummary && (
+                    <div className="talentlens-metrics-row">
+                      <div className="tl-metric">
+                        <span>Average Score</span>
+                        <strong>{profile.talentLensSummary.averageScore}%</strong>
+                      </div>
+                      <div className="tl-metric">
+                        <span>Qualified (&ge;{profile.talentLensConfig.minMatchScore}%)</span>
+                        <strong>
+                          {profile.talentLensSummary.qualifiedCount} / {profile.talentLensSummary.totalScored}
+                        </strong>
+                      </div>
+                      <div className="tl-metric">
+                        <span>Top Score</span>
+                        <strong>{profile.talentLensSummary.topScore}%</strong>
+                      </div>
+                    </div>
+                  )}
+                  <Link to={`/job-profile/${driveId}/applicants`} className="status-inline-link">
+                    View candidate match scores in Applicants Workspace →
+                  </Link>
+                </div>
+              ) : (
+                <div className="empty-state-note">
+                  No Profile Match Configuration enabled for this job profile. Click <strong>Configure</strong> to
+                  enable automated candidate scoring.
+                </div>
+              )}
             </div>
 
             {/* 6. Additional Questions */}
@@ -1574,7 +1680,7 @@ function JobProfileDetails() {
                   }}
                 >
                   <Download size={14} />
-                  Download Report (CSV)
+                  Download Excel Report
                 </button>
                 <button
                   type="button"
